@@ -323,3 +323,25 @@ assistant moves from Claude to the engine:
 Still open: how the assistant's explanation is written (see Assistant), the
 email sender for invites and resets, and whether Pilot's tax rules move into
 the engine.
+
+### Decision update (Dec 4, 2026): the mobile app
+
+**The GaltonKS mobile app calls the engine directly, and the engine gains user
+accounts, sessions, company settings, saved ideas and the usage log.** See
+`docs/mobile-api-plan.md` for the endpoints and tables.
+
+- **Decision 1 changes for the mobile app:** the per-company records the app
+  needs (`users`, `sessions`, `tenant_profiles`, `saved_ideas`,
+  `usage_events`, plus `baseline_forecasts`) live in this engine's database,
+  not a separate Pilot database. A shared web Pilot app can use the same user
+  endpoints later rather than building its own.
+- **Decision 3 still holds** (user accounts per company, no shared
+  passwords), but the accounts are built here.
+- Unchanged: the engine does the math and code writes every number the user
+  reads; a caller that may not see a tenant gets the same 404 as for one that
+  doesn't exist; API keys are for servers and admin only and never ship in
+  the app, which signs in as a user.
+
+The new routes are in `app/routes/` (one file per area) with response models
+in `app/mobile_schema.py`, camelCase to match the app's types. Existing routes
+keep snake_case.

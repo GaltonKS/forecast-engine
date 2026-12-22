@@ -1,6 +1,6 @@
 # Mobile app API plan
 
-Status: draft, 2026-12-04. The backend work the GaltonKS mobile app (`GaltonKS/mobileApp`) needs from this engine.
+Status: Task 0.1 done 2026-12-22 (stubs live, marked with an `X-Stub: true` header); Wave 1 next. The backend work the GaltonKS mobile app (`GaltonKS/mobileApp`) needs from this engine.
 
 ## Decision
 
@@ -175,11 +175,11 @@ Written in the agent kit's task-card format, so they can go into a `PLAN.md` her
 Owns: app/main.py, app/routes/ (new), app/mobile_schema.py (new), app/models.py (new tables only), docs/ARCHITECTURE.md
 Goal: Every endpoint above exists and returns typed sample data in the app's exact shapes, so the mobile app can connect against staging straight away.
 Done when:
-- [ ] Existing routes moved unchanged into `app/routes/` files (keys, tenants, actuals, forecasts, jobs); all existing tests pass
-- [ ] One stub file per new area: `auth.py`, `config.py`, `overview.py`, `questions.py`, `saved_ideas.py`, `connections.py`, `usage.py`, each returning sample data
-- [ ] Response models in `app/mobile_schema.py` match `src/types/index.ts` field for field, in camelCase; a test checks each stub against the models
-- [ ] New tables created
-- [ ] Decision recorded in `ARCHITECTURE.md`
+- [x] Existing routes moved unchanged into `app/routes/` files (keys, tenants, actuals, forecasts, jobs); all existing tests pass
+- [x] One stub file per new area: `auth.py`, `tenant_config.py`, `overview.py`, `questions.py`, `saved_ideas.py`, `connections.py`, `usage.py`, each returning sample data
+- [x] Response models in `app/mobile_schema.py` match `src/types/index.ts` field for field, in camelCase; a test checks each stub against the models
+- [x] New tables created
+- [x] Decision recorded in `ARCHITECTURE.md`
 
 ### Task 1.1 — User accounts and sessions
 Owns: app/auth.py, app/routes/auth.py, scripts/create_user.py, tests/test_auth_users.py
@@ -192,7 +192,7 @@ Done when:
 Decided already: scrypt from the standard library; 30-day sessions; ask before adding any dependency.
 
 ### Task 1.2 — Company config
-Owns: app/routes/config.py, tests/test_config.py
+Owns: app/routes/tenant_config.py, tests/test_config.py
 Goal: Endpoints 3 and 4, backed by `tenant_profiles`, with defaults.
 
 ### Task 1.3 — Baseline forecast, Overview and cash forecast

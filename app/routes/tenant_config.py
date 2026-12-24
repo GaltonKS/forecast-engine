@@ -1,19 +1,21 @@
 """Company config for the app (mobile endpoints 3 and 4).
 
-STUB (Task 0.1): GET returns the defaults with the company's real name; PUT
-validates and echoes the body but doesn't store it yet. Task 1.2 stores it in
-tenant_profiles.
+GET returns the stored profile, or defaults if the company has none yet.
+PUT is staff-only and writes tenant_profiles. cashSafetyLine is stored on
+the profile for the cash forecast; the app never sees it on this route.
 """
 from __future__ import annotations
 
+from decimal import Decimal
+
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
 
-from ..deps import get_tenant, require_service
+from ..deps import get_db, get_tenant, require_service
 from ..mobile_schema import METRICS, TenantConfig, TenantConfigIn
-from ..models import Tenant
-from ._samples import mark_stub
+from ..models import Tenant, TenantProfile, utcnow
 
-router = APIRouter(dependencies=[Depends(mark_stub)])
+router = APIRouter()
 
 DEFAULT_CONFIG = dict(
     accent_color=None,
@@ -28,21 +30,51 @@ DEFAULT_CONFIG = dict(
     features={},
 )
 
+CONFIG_KEYS = tuple(DEFAULT_CONFIG)
+
 
 def _config(tenant: Tenant, fields: dict) -> TenantConfig:
     return TenantConfig(id=str(tenant.id), name=tenant.name, **fields)
 
 
+def _fields(profile: TenantProfile | None) -> dict:
+    """Stored config, with defaults filling any missing key."""
+    fields = dict(DEFAULT_CONFIG)
+    if profile is None:
+        return fields
+    stored = profile.config or {}
+    for key in CONFIG_KEYS:
+        if key in stored:
+            fields[key] = stored[key]
+    return fields
+
+
+def _check_metrics(metrics: list[str]) -> None:
+    unknown = [m for m in metrics if m not in METRICS]
+    if unknown:
+        raise HTTPException(status_code=422,
+                            detail=f"Unknown metric: {', '.join(unknown)}. Use one of {', '.join(METRICS)}.")
+
+
 @router.get("/tenants/{tenant_id}/config", response_model=TenantConfig)
-def read_config(tenant: Tenant = Depends(get_tenant)):
-    return _config(tenant, DEFAULT_CONFIG)
+def read_config(tenant: Tenant = Depends(get_tenant), db: Session = Depends(get_db)):
+    return _config(tenant, _fields(db.get(TenantProfile, tenant.id)))
 
 
 @router.put("/tenants/{tenant_id}/config", response_model=TenantConfig,
             dependencies=[Depends(require_service)])
-def update_config(body: TenantConfigIn, tenant: Tenant = Depends(get_tenant)):
-    unknown = [m for m in body.headline_metrics if m not in METRICS]
-    if unknown:
-        raise HTTPException(status_code=422,
-                            detail=f"Unknown metric: {', '.join(unknown)}. Use one of {', '.join(METRICS)}.")
-    return _config(tenant, body.model_dump(exclude={"cash_safety_line"}))
+def update_config(body: TenantConfigIn, tenant: Tenant = Depends(get_tenant),
+                  db: Session = Depends(get_db)):
+    _check_metrics(body.headline_metrics)
+    fields = body.model_dump(exclude={"cash_safety_line"})
+    profile = db.get(TenantProfile, tenant.id)
+    if profile is None:
+        profile = TenantProfile(tenant_id=tenant.id)
+        db.add(profile)
+    profile.config = fields
+    profile.cash_safety_line = (
+        None if body.cash_safety_line is None else Decimal(str(body.cash_safety_line))
+    )
+    profile.updated_at = utcnow()
+    db.commit()
+    return _config(tenant, fields)

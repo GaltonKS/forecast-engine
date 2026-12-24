@@ -1,6 +1,7 @@
 """Mobile API stubs (Task 0.1): every endpoint answers in the app's exact shape.
 
 Sign-in, sign-out and users are real now: see test_auth_users.py.
+Company config is real now: see test_config.py.
 
 The expected keys below are copied from src/types/index.ts in
 GaltonKS/mobileApp. (required keys, optional keys) per type. If the app's

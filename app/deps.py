@@ -53,6 +53,15 @@ def require_admin(who: Principal = Depends(require_api_key)) -> Principal:
     return who
 
 
+def require_server(who: Principal = Depends(require_api_key)) -> Principal:
+    """Key callers only, not people signed in to the app: upload, raw jobs,
+    /query and running forecasts on demand. Keeps what a stolen phone session
+    can do small."""
+    if not who.is_server:
+        raise HTTPException(status_code=403, detail="This can't be done from the app.")
+    return who
+
+
 def require_service(who: Principal = Depends(require_api_key)) -> Principal:
     """Admin or service callers only (e.g. setting a company up)."""
     if who.kind not in ("admin", "service", "open"):

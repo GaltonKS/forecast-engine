@@ -13,7 +13,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, model_serializer
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, StringConstraints, model_serializer
 from pydantic.alias_generators import to_camel
 
 
@@ -88,13 +88,17 @@ class Session(CamelModel):
     expires_at: UtcDateTime
 
 
+# Emails are trimmed and lowercased; passwords are taken exactly as typed.
+Email = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=3, max_length=320)]
+
+
 class SignInIn(CamelModel):
-    email: str = Field(min_length=3, max_length=320)
+    email: Email
     password: str = Field(min_length=1, max_length=200)
 
 
 class UserIn(CamelModel):
-    email: str = Field(min_length=3, max_length=320, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    email: Annotated[Email, StringConstraints(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
     first_name: str = Field(min_length=1, max_length=100)
     password: str = Field(min_length=12, max_length=200)
 

@@ -16,11 +16,12 @@ from llm.schema import QueryRequest
 
 from .. import jobs as jobs_mod
 from ..config import Settings
-from ..deps import enqueue, get_db, get_settings, get_tenant
+from ..deps import require_server, enqueue, get_db, get_settings, get_tenant
 from ..jobs import expire_stale_jobs
 from ..models import Job, Tenant
 
-router = APIRouter()
+# Raw jobs and /query are for server callers; the app uses /questions.
+router = APIRouter(dependencies=[Depends(require_server)])
 
 
 class JobSummary(BaseModel):

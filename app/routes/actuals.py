@@ -15,7 +15,7 @@ from engine import load_csv
 from engine.ingest import IngestError
 
 from ..config import Settings
-from ..deps import get_db, get_settings, get_tenant, load_monthly
+from ..deps import require_server, get_db, get_settings, get_tenant, load_monthly
 from ..jobs import NoData
 from ..jobs import load_financials as _load_financials
 from ..models import Account, Actual, Tenant
@@ -67,7 +67,8 @@ class MonthlyRow(BaseModel):
     net_income: float
 
 
-@router.post("/tenants/{tenant_id}/actuals/upload", response_model=UploadSummary)
+@router.post("/tenants/{tenant_id}/actuals/upload", response_model=UploadSummary,
+             dependencies=[Depends(require_server)])
 async def upload_actuals(
     file: UploadFile = File(...),
     tenant: Tenant = Depends(get_tenant),

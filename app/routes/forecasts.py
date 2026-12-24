@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from engine import ForecastRequest, ForecastResponse, run_forecast
 
-from ..deps import get_db, get_tenant, load_financials
+from ..deps import require_server, get_db, get_tenant, load_financials
 from ..jobs import save_forecast
 from ..models import Forecast, Tenant
 
@@ -34,7 +34,8 @@ class ForecastSummary(BaseModel):
     prompt: str | None = None  # set when the forecast came from /query
 
 
-@router.post("/tenants/{tenant_id}/forecasts", response_model=ForecastRecord, status_code=201)
+@router.post("/tenants/{tenant_id}/forecasts", response_model=ForecastRecord, status_code=201,
+             dependencies=[Depends(require_server)])
 def create_forecast(
     body: ForecastRequest,
     tenant: Tenant = Depends(get_tenant),

@@ -1,5 +1,7 @@
 """Mobile API stubs (Task 0.1): every endpoint answers in the app's exact shape.
 
+Sign-in, sign-out and users are real now: see test_auth_users.py.
+
 The expected keys below are copied from src/types/index.ts in
 GaltonKS/mobileApp. (required keys, optional keys) per type. If the app's
 types change, change these and app/mobile_schema.py together.
@@ -73,18 +75,6 @@ def test_new_tables_exist(env):
     _, _, url = env
     names = set(inspect(create_engine(url)).get_table_names())
     assert {"users", "sessions", "tenant_profiles", "baseline_forecasts", "saved_ideas", "usage_events"} <= names
-
-
-def test_sign_in_and_out(env):
-    c, _, _ = env
-    r = c.post("/auth/sign-in", json={"email": " Sam@Acme.test ", "password": "pw"})
-    assert r.status_code == 200 and r.headers["x-stub"] == "true"
-    s = r.json()
-    shape(s, "Session")
-    shape(s["user"], "User")
-    assert s["user"]["email"] == "sam@acme.test"
-    assert ISO_UTC.match(s["expiresAt"])
-    assert c.post("/auth/sign-out", headers=h()).status_code == 204
 
 
 def test_config_defaults_use_the_company_name(env):
@@ -208,17 +198,6 @@ def test_usage_events(env):
     assert c.post(f"/tenants/{t}/usage-events", json=many, headers=h()).status_code == 422
     long = {**ok, "props": {"screen": "x" * 101}}
     assert c.post(f"/tenants/{t}/usage-events", json=long, headers=h()).status_code == 422
-
-
-def test_create_user_needs_staff(env):
-    c, t, _ = env
-    body = {"email": "Sam@Acme.test", "firstName": "Sam", "password": "correct horse battery"}
-    r = c.post(f"/tenants/{t}/users", json=body, headers=h())
-    assert r.status_code == 201
-    shape(r.json(), "User")
-    assert "password" not in r.text
-    assert c.post(f"/tenants/{t}/users", json=body, headers=h(key(c, "tenant", t))).status_code == 403
-    assert c.post(f"/tenants/{t}/users", json={**body, "password": "short"}, headers=h()).status_code == 422
 
 
 TENANT_ROUTES = [

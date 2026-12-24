@@ -1,6 +1,6 @@
 # Mobile app API plan
 
-Status: Task 0.1 done 2026-12-22 (stubs live, marked with an `X-Stub: true` header); Wave 1 next. The backend work the GaltonKS mobile app (`GaltonKS/mobileApp`) needs from this engine.
+Status: Task 0.1 done 2026-12-22 (stubs marked with an `X-Stub: true` header); Task 1.1 done 2026-12-22. The backend work the GaltonKS mobile app (`GaltonKS/mobileApp`) needs from this engine.
 
 ## Decision
 
@@ -148,7 +148,7 @@ The app's contract is `src/types/index.ts` in `GaltonKS/mobileApp`. It already r
 
 - Extend `authenticate()` in `app/auth.py`: if the bearer token isn't an API key, look it up in `sessions`. A valid, unexpired, unrevoked session returns `Principal("user", tenant_id=..., user_id=...)`.
 - A `user` principal may only reach its own tenant, and can't create tenants, manage keys or call admin routes.
-- The existing endpoints keep accepting user sessions for the user's own tenant, which is safe because `get_tenant` already checks `may_access`. Upload, raw jobs and `/query` stay API-key only for now. The app doesn't need them, and keeping them closed shrinks what a stolen phone session can do.
+- The existing endpoints keep accepting user sessions for the user's own tenant, which is safe because `get_tenant` already checks `may_access`. Upload, `POST /forecasts` (it runs the engine on request), raw jobs and `/query` stay API-key only for now. The app doesn't need them, and keeping them closed shrinks what a stolen phone session can do.
 - Throttle `last_used_at` writes to once a minute, as `TOUCH_EVERY` already does for keys.
 
 ### Baseline forecasts
@@ -185,10 +185,10 @@ Done when:
 Owns: app/auth.py, app/routes/auth.py, scripts/create_user.py, tests/test_auth_users.py
 Goal: Real sign-in, sign-out and user sessions (endpoints 1, 2 and 14), plus the user principal.
 Done when:
-- [ ] Sign-in returns a session; wrong password and unknown email give the same 401
-- [ ] Lockout after 10 failures, counted in Valkey (in memory when there's no broker, for tests)
-- [ ] Expired, revoked and other-tenant sessions are rejected
-- [ ] A user can't reach another tenant (404), create tenants or manage keys
+- [x] Sign-in returns a session; wrong password and unknown email give the same 401
+- [x] Lockout after 10 failures, counted in Valkey (in memory when there's no broker, for tests)
+- [x] Expired, revoked and other-tenant sessions are rejected
+- [x] A user can't reach another tenant (404), create tenants or manage keys
 Decided already: scrypt from the standard library; 30-day sessions; ask before adding any dependency.
 
 ### Task 1.2 — Company config

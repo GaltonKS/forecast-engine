@@ -124,6 +124,28 @@ Keys are stored as SHA-256 hashes. Each shows its first 12 characters
 (`prefix`) and when it was last used, so an unused or leaked key can be found
 and revoked.
 
+### People in the mobile app (user sessions)
+
+People at a company sign in with email and password and get a session token
+(`fes_...`), sent as `Authorization: Bearer <token>` like a key. A session
+reaches that person's own company only (other companies are a 404), can't
+create tenants or manage keys, and can't use the server-only routes: upload,
+`POST /forecasts`, the raw job routes and `/query` (403). The app's routes are
+in `docs/mobile-api-plan.md`.
+
+| method | path | what it does |
+|---|---|---|
+| POST | `/auth/sign-in` | `{"email", "password"}` returns `{token, user, tenantId, expiresAt}`; sessions last 30 days |
+| POST | `/auth/sign-out` | revokes the token sent with the call; always 204 |
+| POST | `/tenants/{id}/users` | admin or service key: create `{"email", "firstName", "password"}` (12+ characters) |
+
+A wrong password and an unknown email get the same 401. An email is locked
+for 15 minutes after 10 failed attempts, counted in Valkey (in memory with no
+queue configured). Passwords are hashed with scrypt; session tokens are stored
+as SHA-256 hashes. Until invites exist, create accounts with
+`python scripts/create_user.py --url ... --tenant ... --email ... --first-name ... --generate`
+and share the password by hand.
+
 | method | path                                         | what it does                          |
 |--------|----------------------------------------------|---------------------------------------|
 | GET    | `/health`                                    | liveness check (no key needed)        |
@@ -425,6 +447,9 @@ simulation noise. A fixed $30k/month hire shows as exactly -$30k/month.
 - Keys are for server-to-server calls. If a frontend calls this API straight
   from the browser, its key is visible to users. Call it from the frontend's
   own backend.
+- The mobile app never holds a key: people sign in and the app uses their
+  session token, which reaches only their company and not the server-only
+  routes.
 - Every query is scoped by tenant. A forecast from one tenant returns 404 under
   another, and a tenant key can't reach any tenant but its own.
 - Don't hand out the admin key. Give each app a tenant or service key, so one

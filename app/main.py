@@ -19,6 +19,7 @@ from sqlalchemy.orm import sessionmaker
 from engine import ENGINE_VERSION
 
 from .config import Settings
+from .limits import make_counter
 from .models import Base
 from .routes import (
     actuals,
@@ -63,6 +64,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
     app.state.celery = None
+    app.state.counter = make_counter(settings.broker_url)
     if settings.broker_url:
         from .worker import make_celery
 

@@ -254,4 +254,5 @@ def test_turn_saves_tokens_and_tool_names_without_logging_text(env, monkeypatch,
         stored = str(row.reply) + str(s.get(Conversation, conv_id).scenario) + str(s.get(Conversation, conv_id).results)
         assert secret not in stored
         conv = s.get(Conversation, conv_id)
-        assert conv.results == {"ids": ["r1"]}
+        assert "r1" in conv.results
+        assert conv.results["r1"]["cash_today_money"] == "$721K"

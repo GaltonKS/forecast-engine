@@ -40,6 +40,10 @@ class Settings:
     question_daily_limit: int = field(
         default_factory=lambda: int(os.getenv("QUESTION_DAILY_LIMIT", "50"))
     )
+    # Conversation turns per tenant per day.
+    turn_daily_limit: int = field(
+        default_factory=lambda: int(os.getenv("TURN_DAILY_LIMIT", "150"))
+    )
     # Usage events per signed-in user per hour.
     usage_hourly_limit: int = field(
         default_factory=lambda: int(os.getenv("USAGE_HOURLY_LIMIT", "600"))

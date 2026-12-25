@@ -15,13 +15,15 @@ from engine.schema import ScenarioRequest
 from llm.schema import QueryRequest
 
 from .. import jobs as jobs_mod
+from ..auth import Principal
 from ..config import Settings
 from ..deps import require_server, enqueue, get_db, get_settings, get_tenant
 from ..jobs import expire_stale_jobs
 from ..models import Job, Tenant
 
 # Raw jobs and /query are for server callers; the app uses /questions.
-router = APIRouter(dependencies=[Depends(require_server)])
+# get_tenant runs first so another company's tenant looks like it doesn't exist.
+router = APIRouter()
 
 
 class JobSummary(BaseModel):
@@ -58,6 +60,7 @@ def start_forecast_job(
     request: Request,
     tenant: Tenant = Depends(get_tenant),
     db: Session = Depends(get_db),
+    _: Principal = Depends(require_server),
 ):
     """Queue a forecast (same body as POST /forecasts). Poll
     GET /tenants/{id}/jobs/{job_id} until status is done or failed."""
@@ -72,6 +75,7 @@ def start_scenario_job(
     request: Request,
     tenant: Tenant = Depends(get_tenant),
     db: Session = Depends(get_db),
+    _: Principal = Depends(require_server),
 ):
     """Queue a baseline + scenarios comparison, e.g.
     {"scenarios": [{"name": "Hire 2", "adjustments": [{"line": "opex", "kind": "add",
@@ -87,6 +91,7 @@ def start_query(
     request: Request,
     tenant: Tenant = Depends(get_tenant),
     db: Session = Depends(get_db),
+    _: Principal = Depends(require_server),
 ):
     """Ask in plain language, e.g. {"prompt": "What if we hire two engineers in
     March and raise prices 5% from April?"}. A model turns the prompt into
@@ -108,6 +113,7 @@ def read_job(
     tenant: Tenant = Depends(get_tenant),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
+    _: Principal = Depends(require_server),
 ):
     expire_stale_jobs(db, tenant.id, _timeout(settings))
     j = db.get(Job, job_id)
@@ -124,6 +130,7 @@ def list_jobs(
     tenant: Tenant = Depends(get_tenant),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
+    _: Principal = Depends(require_server),
 ):
     expire_stale_jobs(db, tenant.id, _timeout(settings))
     q = select(Job).where(Job.tenant_id == tenant.id)

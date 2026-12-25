@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from engine import ForecastRequest, ForecastResponse, run_forecast
 
+from ..auth import Principal
 from ..deps import require_server, get_db, get_tenant, load_financials
 from ..jobs import save_forecast
 from ..models import Forecast, Tenant
@@ -34,12 +35,12 @@ class ForecastSummary(BaseModel):
     prompt: str | None = None  # set when the forecast came from /query
 
 
-@router.post("/tenants/{tenant_id}/forecasts", response_model=ForecastRecord, status_code=201,
-             dependencies=[Depends(require_server)])
+@router.post("/tenants/{tenant_id}/forecasts", response_model=ForecastRecord, status_code=201)
 def create_forecast(
     body: ForecastRequest,
     tenant: Tenant = Depends(get_tenant),
     db: Session = Depends(get_db),
+    _: Principal = Depends(require_server),
 ):
     """Run a forecast. By default each line's model is picked by backtest
     (see `models` in the response). Send overrides to model a scenario, e.g.

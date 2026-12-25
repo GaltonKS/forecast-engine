@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session as DbSession
 from ..auth import (
     SESSION_LENGTH,
     SESSION_PREFIX,
+    Principal,
     check_sign_in,
     hash_key,
     hash_password,
@@ -76,9 +77,9 @@ def sign_out(request: Request, db: DbSession = Depends(get_db)):
     return Response(status_code=204)
 
 
-@router.post("/tenants/{tenant_id}/users", response_model=User, status_code=201,
-             dependencies=[Depends(require_service)])
-def create_user(body: UserIn, tenant: Tenant = Depends(get_tenant), db: DbSession = Depends(get_db)):
+@router.post("/tenants/{tenant_id}/users", response_model=User, status_code=201)
+def create_user(body: UserIn, tenant: Tenant = Depends(get_tenant), db: DbSession = Depends(get_db),
+                _: Principal = Depends(require_service)):
     """Create a person's account at this company (admin or service key only).
     Until invites exist, share the password with them by hand."""
     email = normalize_email(body.email)

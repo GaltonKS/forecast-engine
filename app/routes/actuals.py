@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from engine import load_csv
 from engine.ingest import IngestError
 
+from ..auth import Principal
 from ..baseline import schedule_refresh
 from ..config import Settings
 from ..deps import require_server, get_db, get_settings, get_tenant, load_monthly
@@ -68,8 +69,7 @@ class MonthlyRow(BaseModel):
     net_income: float
 
 
-@router.post("/tenants/{tenant_id}/actuals/upload", response_model=UploadSummary,
-             dependencies=[Depends(require_server)])
+@router.post("/tenants/{tenant_id}/actuals/upload", response_model=UploadSummary)
 async def upload_actuals(
     request: Request,
     background: BackgroundTasks,
@@ -77,6 +77,7 @@ async def upload_actuals(
     tenant: Tenant = Depends(get_tenant),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
+    _: Principal = Depends(require_server),
 ):
     """Upload a CSV (period, account, category, amount). Re-uploading a month
     replaces that account's amount for the month, so corrections are safe."""

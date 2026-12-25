@@ -11,6 +11,7 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from ..auth import Principal
 from ..deps import get_db, get_tenant, require_service
 from ..mobile_schema import METRICS, TenantConfig, TenantConfigIn
 from ..models import Tenant, TenantProfile, utcnow
@@ -61,10 +62,10 @@ def read_config(tenant: Tenant = Depends(get_tenant), db: Session = Depends(get_
     return _config(tenant, _fields(db.get(TenantProfile, tenant.id)))
 
 
-@router.put("/tenants/{tenant_id}/config", response_model=TenantConfig,
-            dependencies=[Depends(require_service)])
+@router.put("/tenants/{tenant_id}/config", response_model=TenantConfig)
 def update_config(body: TenantConfigIn, tenant: Tenant = Depends(get_tenant),
-                  db: Session = Depends(get_db)):
+                  db: Session = Depends(get_db),
+                  _: Principal = Depends(require_service)):
     _check_metrics(body.headline_metrics)
     # Read attributes, not model_dump: CamelModel drops unset/null optionals
     # such as accentColor, and TenantConfig requires that key (as null).

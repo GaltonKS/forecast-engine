@@ -156,8 +156,8 @@ def test_config_is_isolated_by_tenant(env):
     assert c.put(f"/tenants/{acme}/config", json=sample_body(), headers=h()).status_code == 200
     acme_key = key(c, "tenant", acme)
     assert c.get(f"/tenants/{bravo}/config", headers=h(acme_key)).status_code == 404
-    # PUT is staff-only, so a tenant key is 403 before the tenant lookup.
-    assert c.put(f"/tenants/{bravo}/config", json=sample_body(), headers=h(acme_key)).status_code == 403
+    # Another company looks like it doesn't exist, even on staff-only writes.
+    assert c.put(f"/tenants/{bravo}/config", json=sample_body(), headers=h(acme_key)).status_code == 404
     other = c.get(f"/tenants/{bravo}/config", headers=h()).json()
     assert other["name"] == "Bravo"
     assert other["headlineMetrics"] == DEFAULT_CONFIG["headline_metrics"]

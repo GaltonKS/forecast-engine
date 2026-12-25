@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from ..auth import Principal
 from ..baseline import PREPARING, build_cash_forecast, build_overview, refresh_baseline
 from ..deps import get_db, get_tenant, require_service
 from ..mobile_schema import Forecast, ForecastHorizon, Overview
@@ -36,9 +37,9 @@ def read_cash_forecast(horizon: ForecastHorizon = "3m", tenant: Tenant = Depends
     return build_cash_forecast(db, tenant, horizon)
 
 
-@router.post("/tenants/{tenant_id}/baseline/refresh", response_model=BaselineOut,
-             dependencies=[Depends(require_service)])
-def refresh(tenant: Tenant = Depends(get_tenant), db: Session = Depends(get_db)):
+@router.post("/tenants/{tenant_id}/baseline/refresh", response_model=BaselineOut)
+def refresh(tenant: Tenant = Depends(get_tenant), db: Session = Depends(get_db),
+            _: Principal = Depends(require_service)):
     """Run a new 12-month baseline. Admin or service key only."""
     record = refresh_baseline(db, tenant.id)
     if record is None:

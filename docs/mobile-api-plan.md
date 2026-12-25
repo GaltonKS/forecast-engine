@@ -1,6 +1,6 @@
 # Mobile app API plan
 
-Status: Task 0.1 done 2026-12-22 (stubs marked with an `X-Stub: true` header); Task 1.1 done 2026-12-22; Task 1.2 done 2026-12-24; Task 1.3 done 2026-12-24; Task 1.4 done 2026-12-24. The backend work the GaltonKS mobile app (`GaltonKS/mobileApp`) needs from this engine.
+Status: Task 0.1 done 2026-12-22 (stubs marked with an `X-Stub: true` header); Task 1.1 done 2026-12-22; Task 1.2 done 2026-12-24; Task 1.3 done 2026-12-24; Task 1.4 done 2026-12-24; Task 1.5 done 2026-12-24. The backend work the GaltonKS mobile app (`GaltonKS/mobileApp`) needs from this engine.
 
 ## Decision
 
@@ -216,8 +216,8 @@ Done when:
 Owns: app/routes/saved_ideas.py, app/routes/connections.py, app/routes/usage.py, tests/test_saved_usage.py
 Goal: Endpoints 9 to 13.
 Done when:
-- [ ] Saving copies the question and result from the job; a not-done job gives 409, and another tenant's job gives 404
-- [ ] Event names come from the allowed list; props are capped; the rate limit works
+- [x] Saving copies the question and result from the job; a not-done job gives 409, and another tenant's job gives 404
+- [x] Event names come from the allowed list; props are capped; the rate limit works
 
 ### Task 2.1 — Isolation tests and security pass
 Owns: tests/test_isolation.py

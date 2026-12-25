@@ -14,7 +14,7 @@ turns the prompt into scenario JSON, and the engine does the math.
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the target architecture,
 build order, and what's still missing.
 [docs/DEPLOY.md](docs/DEPLOY.md) walks through deploying the whole pipeline
-(Render, the model on Modal, the frontend) with a check after each step.
+(Render, a Modal Model API, the frontend) with a check after each step.
 
 ```
 engine/            the math (step 1)
@@ -28,7 +28,7 @@ engine/            the math (step 1)
 llm/               the prompt layer (step 5): prompt -> checked scenario JSON
   schema.py        what the model must return (sent as a JSON schema) + API models
   prompt.py        instructions and the company context sent with each prompt
-  client.py        OpenAI-compatible client for vLLM (Modal / RunPod)
+  client.py        OpenAI-compatible client for a Modal Model API or vLLM
   interpret.py     parse, check, retry once, flag suspicious values
   summary.py       plain-language results, written by code from engine numbers
   evals.json       prompts with the scenario each should produce
@@ -92,6 +92,7 @@ TEST_DATABASE_URL=postgresql://user@localhost/forecast_test pytest -q tests/test
 | `LLM_MODEL`    | model name the endpoint serves                             |
 | `LLM_API_KEY`  | sent as a Bearer token, if the endpoint needs one          |
 | `LLM_GUIDED`   | `json_schema` (default; current vLLM), `guided_json` (vLLM before 0.12 only) or `none` |
+| `LLM_REASONING_EFFORT` | sent as `reasoning_effort` when set; use `none` on models that think by default |
 | `LLM_TIMEOUT_SECONDS` | wait for the model (default 180, for GPU cold starts) |
 | `JOB_TIMEOUT_MINUTES` | a job still queued or running after this long is marked failed (default 10) |
 | `MAX_UPLOAD_MB`| upload size limit (default 10)                             |
@@ -392,7 +393,7 @@ understood" before running anything.
 **How the model is used.** The model sees the instructions, a short company
 context (last actual month, first forecast month, current drivers, recent
 averages) and the prompt. It must answer in the `LLMOutput` JSON shape, enforced
-by constrained decoding on vLLM. Code then checks every value; an unusable reply
+by constrained decoding on the model endpoint. Code then checks every value; an unusable reply
 gets one retry with the error. The model never sees other tenants' data, and
 its output can only become scenario inputs, so a prompt can't make it do
 anything else. If the endpoint is down or slow, the job fails with a clear

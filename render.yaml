@@ -31,14 +31,16 @@ services:
         generateValue: true
       - key: CORS_ORIGINS
         sync: false # your frontend's URL(s), comma-separated
-      # LLM endpoint for /query (step 5). Leave empty until the model is
-      # deployed; /query answers 503 "not configured" until then.
+      # LLM endpoint for /query (step 5). Leave empty until the Model API is
+      # created; /query answers 503 "not configured" until then.
       - key: LLM_BASE_URL
-        sync: false # e.g. https://<you>--vllm-serve.modal.run/v1
+        sync: false # Model API URL + /v1
       - key: LLM_MODEL
-        sync: false # the model name vLLM serves, e.g. Qwen/Qwen2.5-7B-Instruct
+        sync: false # e.g. Qwen/Qwen4-35B-A3B
       - key: LLM_API_KEY
-        sync: false
+        sync: false # Modal proxy token id and secret, joined with a period
+      - key: LLM_REASONING_EFFORT
+        sync: false # none, so thinking models return JSON in content
 
   # Runs forecast and scenario jobs from the queue. Plan left at Render's
   # default worker size (0.5 CPU / 512 MB); one job at a time.
@@ -60,14 +62,16 @@ services:
           type: keyvalue
           name: forecast-queue
           property: connectionString
-      # LLM endpoint for /query (step 5). Leave empty until the model is
-      # deployed; /query answers 503 "not configured" until then.
+      # LLM endpoint for /query (step 5). Leave empty until the Model API is
+      # created; /query answers 503 "not configured" until then.
       - key: LLM_BASE_URL
-        sync: false # e.g. https://<you>--vllm-serve.modal.run/v1
+        sync: false # Model API URL + /v1
       - key: LLM_MODEL
-        sync: false # the model name vLLM serves, e.g. Qwen/Qwen2.5-7B-Instruct
+        sync: false # e.g. Qwen/Qwen4-35B-A3B
       - key: LLM_API_KEY
-        sync: false
+        sync: false # Modal proxy token id and secret, joined with a period
+      - key: LLM_REASONING_EFFORT
+        sync: false # none, so thinking models return JSON in content
 
   # Valkey job queue. noeviction: a full queue rejects new jobs rather than
   # silently dropping queued ones. Paid plans persist to disk; the free plan

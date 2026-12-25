@@ -4,6 +4,7 @@ Sign-in, sign-out and users are real now: see test_auth_users.py.
 Company config is real now: see test_config.py.
 Overview and the cash forecast are real now: see test_overview.py.
 Questions are real now: see test_questions.py.
+Saved ideas, connections and usage are real now: see test_saved_usage.py.
 
 The expected keys below are copied from src/types/index.ts in
 GaltonKS/mobileApp. (required keys, optional keys) per type. If the app's
@@ -136,36 +137,25 @@ def test_questions_need_a_model_and_data(env):
     assert c.get(f"/tenants/{t}/questions/{uuid.uuid4()}", headers=h()).status_code == 404
 
 
-def test_saved_ideas(env):
+def test_saved_ideas_start_empty(env):
     c, t, _ = env
-    ideas = c.get(f"/tenants/{t}/saved-ideas", headers=h()).json()
-    assert isinstance(ideas, list)
-    for i in ideas:
-        shape(i, "SavedIdea")
-        shape(i["result"], "QueryResult")
-    one = c.get(f"/tenants/{t}/saved-ideas/{uuid.uuid4()}", headers=h()).json()
-    shape(one, "SavedIdea")
-
+    assert c.get(f"/tenants/{t}/saved-ideas", headers=h()).json() == []
+    assert c.get(f"/tenants/{t}/saved-ideas/{uuid.uuid4()}", headers=h()).status_code == 404
     r = c.post(f"/tenants/{t}/saved-ideas", json={"jobId": str(uuid.uuid4()), "title": "Hiring"}, headers=h())
-    assert r.status_code == 201
-    shape(r.json(), "SavedIdea")
-    # Numbers come from the job, never from the client.
+    assert r.status_code == 403  # saving is for a signed-in person
     sneaky = {"jobId": str(uuid.uuid4()), "result": {"answer": "x"}}
     assert c.post(f"/tenants/{t}/saved-ideas", json=sneaky, headers=h()).status_code == 422
 
 
-def test_connections(env):
+def test_connections_empty_until_upload(env):
     c, t, _ = env
-    rows = c.get(f"/tenants/{t}/connections", headers=h()).json()
-    for row in rows:
-        shape(row, "Connection")
-        assert "lastSync" in row
+    assert c.get(f"/tenants/{t}/connections", headers=h()).json() == []
 
 
-def test_usage_events(env):
+def test_usage_events_need_a_user_and_validate(env):
     c, t, _ = env
     ok = {"name": "screen_viewed", "at": "2026-12-04T17:00:00Z", "props": {"screen": "overview"}}
-    assert c.post(f"/tenants/{t}/usage-events", json=ok, headers=h()).status_code == 204
+    assert c.post(f"/tenants/{t}/usage-events", json=ok, headers=h()).status_code == 403
     assert c.post(f"/tenants/{t}/usage-events", json={**ok, "name": "hacked"}, headers=h()).status_code == 422
     many = {**ok, "props": {f"k{i}": i for i in range(11)}}
     assert c.post(f"/tenants/{t}/usage-events", json=many, headers=h()).status_code == 422
@@ -196,7 +186,7 @@ def test_stubs_keep_tenant_isolation(env, method, path, body):
     assert getattr(c, method)(f"/tenants/{bravo}{path}", headers=h(acme_key), **kw).status_code == 404
     assert getattr(c, method)(f"/tenants/{uuid.uuid4()}{path}", headers=h(), **kw).status_code == 404
     assert getattr(c, method)(f"/tenants/{acme}{path}", **kw).status_code == 401
-    allowed = (200, 201, 202, 204, 404, 409, 422, 503)  # 404: a missing question or idea id
+    allowed = (200, 201, 202, 204, 403, 404, 409, 422, 503)  # 403: save/usage need a user session
     assert getattr(c, method)(f"/tenants/{acme}{path}", headers=h(acme_key), **kw).status_code in allowed
 
 

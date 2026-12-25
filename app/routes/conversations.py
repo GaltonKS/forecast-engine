@@ -1,88 +1,52 @@
-"""Conversation stubs (endpoints C1 to C3).
+"""Conversation endpoints C1 to C3.
 
-Sample Turn data in the app's shape, marked X-Stub: true, so the Ask screen
-can be built against staging. Option A: the posted message is echoed on this
-response and is not written to the database.
+POST a turn queues a job, like questions do. GET polls that turn. Option A:
+the posted message is echoed on the response and is not written onto the
+conversation tables.
 """
 from __future__ import annotations
 
 import uuid
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from .. import jobs as jobs_mod
 from ..auth import Principal
-from ..deps import get_db, get_tenant, require_api_key
-from ..mobile_schema import (
-    Conversation as ConversationOut,
-    Metric,
-    Range,
-    RangeCard,
-    Reply,
-    Turn,
-    TurnIn,
+from ..config import Settings
+from ..conversation_state import (
+    create_turn,
+    get_conversation,
+    job_request,
+    start_conversation,
+    sync_turn,
+    turn_out,
 )
-from ..models import Conversation, ConversationTurn, Tenant, utcnow
-from ._samples import mark_stub
+from ..deps import enqueue, get_db, get_settings, get_tenant, load_financials, require_api_key
+from ..jobs import expire_stale_jobs
+from ..mobile_schema import Conversation as ConversationOut
+from ..mobile_schema import Turn, TurnIn
+from ..models import ConversationTurn, Job, Tenant
 
 router = APIRouter()
 
-KEEP = timedelta(days=30)
-STUB_MESSAGE_FALLBACK = "Sample question"
-SAMPLE_REPLY = Reply(
-    text="Cash most likely ends March at $128K (likely range $71K to $176K).",
-    cards=[
-        RangeCard(
-            kind="range",
-            result_id="r1",
-            range=Range(p10=71_000, p50=128_000, p90=176_000, unit="usd"),
-            range_label="Cash at the end of March 2027",
-        )
-    ],
-    suggestions=["What about April instead?", "How does that compare with today?"],
-)
-# POST echoes the owner's message; GET cannot, because Option A does not store it.
-_STUB_MESSAGES: dict[uuid.UUID, str] = {}
+DAY = timedelta(days=1)
+LIMIT_REACHED = "You've reached today's conversation limit. Try again tomorrow."
+NOT_CONFIGURED = "Conversations aren't available right now."
 
 
-def _conversation(db: Session, tenant: Tenant, conversation_id: uuid.UUID) -> Conversation:
-    row = db.get(Conversation, conversation_id)
-    if row is None or row.tenant_id != tenant.id:
-        raise HTTPException(status_code=404, detail="Conversation not found")
-    return row
-
-
-def _turn_out(row: ConversationTurn, message: str) -> Turn:
-    out = Turn(id=str(row.id), status=row.status, message=message, created_at=row.created_at)
-    if row.status == "failed":
-        out.error = row.error or "Something went wrong answering that. Try again."
-        return out
-    if row.status == "done" and row.reply:
-        out.reply = Reply.model_validate(row.reply)
-    return out
+def _history(body: TurnIn) -> list[dict]:
+    return [{"role": item.role, "text": item.text} for item in (body.history or [])]
 
 
 @router.post("/tenants/{tenant_id}/conversations", response_model=ConversationOut)
-def start_conversation(
-    response: Response,
+def start(
     tenant: Tenant = Depends(get_tenant),
     db: Session = Depends(get_db),
     who: Principal = Depends(require_api_key),
 ):
-    mark_stub(response)
-    now = utcnow()
-    row = Conversation(
-        tenant_id=tenant.id,
-        user_id=who.user_id,
-        created_at=now,
-        scenario={},
-        results={},
-        expires_at=now + KEEP,
-    )
-    db.add(row)
-    db.commit()
-    db.refresh(row)
+    row = start_conversation(db, tenant, who.user_id)
     return ConversationOut(id=str(row.id), created_at=row.created_at)
 
 
@@ -94,26 +58,25 @@ def start_conversation(
 def post_turn(
     conversation_id: uuid.UUID,
     body: TurnIn,
-    response: Response,
+    background: BackgroundTasks,
+    request: Request,
     tenant: Tenant = Depends(get_tenant),
     db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ):
-    mark_stub(response)
-    conv = _conversation(db, tenant, conversation_id)
-    reply = SAMPLE_REPLY.model_dump(mode="json", by_alias=True)
-    row = ConversationTurn(
-        conversation_id=conv.id,
-        status="done",
-        reply=reply,
-        tool_calls=["get_numbers"],
-        prompt_tokens=0,
-        completion_tokens=0,
-    )
-    db.add(row)
-    db.commit()
-    db.refresh(row)
-    _STUB_MESSAGES[row.id] = body.message
-    return _turn_out(row, body.message)
+    conv = get_conversation(db, tenant, conversation_id)
+    if not jobs_mod.llm_config().configured:
+        raise HTTPException(status_code=503, detail=NOT_CONFIGURED)
+    counter = request.app.state.counter
+    key = f"turns:{tenant.id}"
+    if counter.get(key) >= settings.turn_daily_limit:
+        raise HTTPException(status_code=429, detail=LIMIT_REACHED)
+    load_financials(db, tenant.id)
+    turn = create_turn(db, conv)
+    payload = job_request(conv, turn, body.message, _history(body))
+    enqueue(request, db, tenant, "turn", payload, background, job_id=turn.id)
+    counter.hit(key, DAY)
+    return turn_out(turn, body.message)
 
 
 @router.get(
@@ -123,13 +86,21 @@ def post_turn(
 def read_turn(
     conversation_id: uuid.UUID,
     turn_id: uuid.UUID,
-    response: Response,
     tenant: Tenant = Depends(get_tenant),
     db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ):
-    mark_stub(response)
-    conv = _conversation(db, tenant, conversation_id)
-    row = db.get(ConversationTurn, turn_id)
-    if row is None or row.conversation_id != conv.id:
+    expire_stale_jobs(db, tenant.id, timedelta(minutes=settings.job_timeout_minutes))
+    conv = get_conversation(db, tenant, conversation_id)
+    turn = db.get(ConversationTurn, turn_id)
+    if turn is None or turn.conversation_id != conv.id:
         raise HTTPException(status_code=404, detail="Turn not found")
-    return _turn_out(row, _STUB_MESSAGES.get(row.id, STUB_MESSAGE_FALLBACK))
+    job = db.get(Job, turn_id)
+    if job is not None and (job.tenant_id != tenant.id or job.kind != "turn"):
+        job = None
+    sync_turn(db, turn, job)
+    db.refresh(turn)
+    message = ""
+    if job is not None:
+        message = (job.request or {}).get("message") or ""
+    return turn_out(turn, message)

@@ -81,10 +81,18 @@ def load_monthly(db: Session, tenant_id: uuid.UUID):
 
 
 def enqueue(
-    request: Request, db: Session, tenant: Tenant, kind: str, body: dict, background: BackgroundTasks
+    request: Request,
+    db: Session,
+    tenant: Tenant,
+    kind: str,
+    body: dict,
+    background: BackgroundTasks,
+    job_id: uuid.UUID | None = None,
 ) -> Job:
     load_monthly(db, tenant.id)  # fail fast if there's no data
     job = Job(tenant_id=tenant.id, kind=kind, request=body)
+    if job_id is not None:
+        job.id = job_id
     db.add(job)
     db.commit()
     celery = request.app.state.celery

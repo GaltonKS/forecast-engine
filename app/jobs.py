@@ -17,7 +17,7 @@ from llm.interpret import interpret
 from llm.schema import QueryRequest, QueryResult
 from llm.summary import summarize
 
-from .models import Account, Actual, Conversation, ConversationTurn, Forecast, Job, utcnow
+from .models import Account, Actual, Forecast, Job, utcnow
 from .push import notify_finished_jobs, notify_job_with_factory
 
 log = logging.getLogger("forecast_jobs")
@@ -127,17 +127,20 @@ def execute_job(session_factory: sessionmaker, job_id: uuid.UUID) -> None:
                 raise ValueError(f"Unknown job kind '{job.kind}'")
         except LLMError as e:  # endpoint down, or the model's reply unusable
             db.rollback()
+            _fail_turn_job(db, job, str(e))
             _finish(db, job_id, status="failed", error=str(e))
             notify_job_with_factory(session_factory, job_id)
             return
         except ValueError as e:  # bad input or not enough data: the caller's to fix
             db.rollback()
+            _fail_turn_job(db, job, str(e))
             _finish(db, job_id, status="failed", error=str(e))
             notify_job_with_factory(session_factory, job_id)
             return
         except Exception as e:
             log.exception("job %s failed", job_id)
             db.rollback()
+            _fail_turn_job(db, job, f"Internal error ({e.__class__.__name__})")
             _finish(db, job_id, status="failed", error=f"Internal error ({e.__class__.__name__})")
             notify_job_with_factory(session_factory, job_id)
             return
@@ -218,7 +221,9 @@ def run_turn_job(db: Session, job: Job) -> dict:
         "scenario": turn.scenario,
         "results": turn.results,
     }
-    _save_turn(db, job.tenant_id, req, payload)
+    from .conversation_state import save_finished_turn
+
+    save_finished_turn(db, job.tenant_id, req, payload)
     log.info(
         "turn job %s tools=%s prompt_tokens=%s completion_tokens=%s",
         job.id, turn.tool_calls, turn.prompt_tokens, turn.completion_tokens,
@@ -226,23 +231,13 @@ def run_turn_job(db: Session, job: Job) -> dict:
     return payload
 
 
-def _save_turn(db: Session, tenant_id: uuid.UUID, req: dict, payload: dict) -> None:
-    turn_id = req.get("turn_id")
-    conversation_id = req.get("conversation_id")
-    if not turn_id or not conversation_id:
+def _fail_turn_job(db: Session, job: Job, error: str) -> None:
+    if job.kind != "turn":
         return
-    conv = db.get(Conversation, uuid.UUID(str(conversation_id)))
-    row = db.get(ConversationTurn, uuid.UUID(str(turn_id)))
-    if conv is None or conv.tenant_id != tenant_id or row is None or row.conversation_id != conv.id:
-        return
-    row.status = "done"
-    row.reply = payload["reply"]
-    row.tool_calls = payload["tool_calls"]
-    row.prompt_tokens = payload["prompt_tokens"]
-    row.completion_tokens = payload["completion_tokens"]
-    conv.scenario = payload.get("scenario") or {}
-    conv.results = {"ids": list((payload.get("results") or {}).keys())}
-    db.flush()
+    from .conversation_state import fail_turn
+
+    fail_turn(db, job.tenant_id, job.request or {}, error)
+    db.commit()
 
 
 def expire_stale_jobs(db: Session, tenant_id: uuid.UUID, timeout: timedelta) -> int:

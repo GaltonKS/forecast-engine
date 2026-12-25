@@ -17,6 +17,7 @@ from sqlalchemy.orm import sessionmaker
 
 from .baseline import REFRESH_ALL_TASK, REFRESH_TASK, refresh_all_baselines, refresh_baseline_task
 from .config import Settings
+from .conversation_state import PURGE_TASK, purge_expired_conversations
 # Imported here, not inside the task: Celery puts the project root on sys.path
 # only while it loads this module, so a lazy import fails in the worker
 # processes. Importing now also means a broken import stops the worker at
@@ -43,6 +44,10 @@ def make_celery(broker_url: str | None) -> Celery:
             "nightly-baselines": {
                 "task": REFRESH_ALL_TASK,
                 "schedule": crontab(hour=2, minute=0),
+            },
+            "nightly-conversation-purge": {
+                "task": PURGE_TASK,
+                "schedule": crontab(hour=2, minute=15),
             },
         },
     )
@@ -75,3 +80,8 @@ def refresh_baseline_job(tenant_id: str) -> None:
 @celery_app.task(name=REFRESH_ALL_TASK)
 def refresh_all_baselines_job() -> None:
     refresh_all_baselines(_session_factory())
+
+
+@celery_app.task(name=PURGE_TASK)
+def purge_expired_conversations_job() -> None:
+    purge_expired_conversations(_session_factory())

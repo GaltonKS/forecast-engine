@@ -22,6 +22,8 @@ from app.main import create_app  # noqa: E402
 from app.models import (  # noqa: E402
     Actual,
     BaselineForecast,
+    Conversation,
+    ConversationTurn,
     DeviceToken,
     Forecast,
     Job,
@@ -31,6 +33,7 @@ from app.models import (  # noqa: E402
     UsageEvent,
     User,
 )
+from llm.client import LLMConfig  # noqa: E402
 
 ADMIN = "admin-key"
 PW = "correct horse battery"
@@ -102,6 +105,14 @@ def seed_bravo(c, bravo, fake_llm):
     assert c.post(f"/tenants/{bravo}/usage-events", json=event, headers=h(token)).status_code == 204
     assert c.post(f"/tenants/{bravo}/device-tokens",
                   json={"token": PUSH, "platform": "ios"}, headers=h(token)).status_code == 204
+    started = c.post(f"/tenants/{bravo}/conversations", headers=h(token))
+    assert started.status_code == 200, started.text
+    turn = c.post(
+        f"/tenants/{bravo}/conversations/{started.json()['id']}/turns",
+        json={"message": "How much cash do we have today?"},
+        headers=h(token),
+    )
+    assert turn.status_code == 202, turn.text
     cfg = {"accentColor": "#1A6B5C", "headlineMetrics": ["revenue"], "panels": ["cash"],
            "starterQuestions": ["Can we hire?"], "cashSafetyLine": 40000}
     assert c.put(f"/tenants/{bravo}/config", json=cfg, headers=h()).status_code == 200
@@ -110,6 +121,8 @@ def seed_bravo(c, bravo, fake_llm):
         "job_id": job["id"],
         "idea_id": saved.json()["id"],
         "forecast_id": c.get(f"/tenants/{bravo}/forecasts", headers=h()).json()[0]["id"],
+        "conversation_id": started.json()["id"],
+        "turn_id": turn.json()["id"],
     }
 
 
@@ -129,6 +142,10 @@ def snapshot(url, tenant_id):
             "ideas": s.scalar(select(func.count()).select_from(SavedIdea).where(SavedIdea.tenant_id == tid)),
             "events": s.scalar(select(func.count()).select_from(UsageEvent).where(UsageEvent.tenant_id == tid)),
             "devices": s.scalar(select(func.count()).select_from(DeviceToken).where(DeviceToken.tenant_id == tid)),
+            "conversations": s.scalar(select(func.count()).select_from(Conversation).where(Conversation.tenant_id == tid)),
+            "turns": s.scalar(
+                select(func.count()).select_from(ConversationTurn).join(Conversation).where(Conversation.tenant_id == tid)
+            ),
             "profile": None if profile is None else (profile.config, str(profile.cash_safety_line)),
             "baseline": None if baseline is None else str(baseline.forecast_id),
         }
@@ -149,8 +166,8 @@ def tenant_calls(bravo, ids):
         ("post", f"/tenants/{bravo}/questions", {"question": HIRE}, None),
         ("get", f"/tenants/{bravo}/questions/{ids['job_id']}", None, None),
         ("post", f"/tenants/{bravo}/conversations", None, None),
-        ("post", f"/tenants/{bravo}/conversations/{missing}/turns", {"message": HIRE}, None),
-        ("get", f"/tenants/{bravo}/conversations/{missing}/turns/{missing}", None, None),
+        ("post", f"/tenants/{bravo}/conversations/{ids['conversation_id']}/turns", {"message": HIRE}, None),
+        ("get", f"/tenants/{bravo}/conversations/{ids['conversation_id']}/turns/{ids['turn_id']}", None, None),
         ("get", f"/tenants/{bravo}/saved-ideas", None, None),
         ("get", f"/tenants/{bravo}/saved-ideas/{ids['idea_id']}", None, None),
         ("post", f"/tenants/{bravo}/saved-ideas", {"jobId": ids["job_id"]}, None),
@@ -270,6 +287,7 @@ def test_user_cannot_read_bravo_ids_through_own_tenant(env, fake_llm):
         f"/tenants/{acme}/saved-ideas/{ids['idea_id']}",
         f"/tenants/{acme}/forecasts/{ids['forecast_id']}",
         f"/tenants/{acme}/jobs/{ids['job_id']}",
+        f"/tenants/{acme}/conversations/{ids['conversation_id']}/turns/{ids['turn_id']}",
     ):
         r = c.get(path, headers=h(token))
         # jobs stay server-only even on the caller's own tenant
@@ -333,3 +351,89 @@ def test_routes_do_not_log_secrets_or_figures(env, fake_llm, caplog):
                PUSH, "ExponentPushToken[acme-device-token]"]
     for secret in secrets:
         assert secret not in logged, secret
+
+
+def action_reply(text):
+    import json
+    return json.dumps({"action": "reply", "text": text, "tool": None, "args": None})
+
+
+def action_call(tool, args):
+    import json
+    return json.dumps({"action": "call", "text": None, "tool": tool, "args": args})
+
+
+def use_turn_model(monkeypatch, contents):
+    import httpx
+    import app.jobs as jobs_mod
+
+    it = iter(contents)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={
+            "choices": [{"message": {"role": "assistant", "content": next(it)}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 11, "completion_tokens": 7},
+        })
+
+    monkeypatch.setattr(jobs_mod, "llm_config", lambda: LLMConfig(
+        base_url="http://llm.test/v1", model="fake", transport=httpx.MockTransport(handler), timeout_seconds=5,
+    ))
+
+
+def test_turn_cannot_use_another_tenants_result_ids(env, monkeypatch):
+    c, acme, bravo, url = env
+    add_user(c, acme, "sam@acme.test")
+    token = sign_in(c, "sam@acme.test")
+    upload_ready(c, acme)
+    upload_ready(c, bravo)
+    use_turn_model(monkeypatch, [
+        action_call("run_scenario", {
+            "adjustments": [{"line": "opex", "kind": "add", "value": 20000, "start": "2026-03"}],
+        }),
+        action_reply("Hiring in March leaves less cash at year end."),
+        action_call("explain_assumptions", {"result_id": "r1"}),
+        action_reply("I couldn't find that result."),
+    ])
+    bravo_cid = c.post(f"/tenants/{bravo}/conversations", headers=h()).json()["id"]
+    bravo_turn = c.post(
+        f"/tenants/{bravo}/conversations/{bravo_cid}/turns",
+        json={"message": HIRE},
+        headers=h(),
+    ).json()
+    bravo_done = c.get(
+        f"/tenants/{bravo}/conversations/{bravo_cid}/turns/{bravo_turn['id']}",
+        headers=h(),
+    ).json()
+    assert bravo_done["status"] == "done", bravo_done
+
+    acme_cid = c.post(f"/tenants/{acme}/conversations", headers=h(token)).json()["id"]
+    acme_turn = c.post(
+        f"/tenants/{acme}/conversations/{acme_cid}/turns",
+        json={"message": "Explain result r1"},
+        headers=h(token),
+    ).json()
+    acme_done = c.get(
+        f"/tenants/{acme}/conversations/{acme_cid}/turns/{acme_turn['id']}",
+        headers=h(token),
+    ).json()
+    assert acme_done["status"] == "done", acme_done
+    job = c.get(f"/tenants/{acme}/jobs/{acme_turn['id']}", headers=h()).json()
+    payload = job.get("result") or {}
+    assert payload.get("tool_trace") == [{"name": "explain_assumptions", "args": {"result_id": "r1"}}]
+    assert payload.get("results") == {}
+    assert acme_done["reply"]["cards"] == []
+    assert "$1.5M" not in acme_done["reply"]["text"]
+    assert FIGURE not in str(acme_done)
+    assert "1505351" not in str(payload)
+
+
+def test_questions_still_work_for_older_app_builds(env, fake_llm):
+    c, acme, _, _ = env
+    add_user(c, acme, "sam@acme.test")
+    token = sign_in(c, "sam@acme.test")
+    upload_ready(c, acme)
+    asked = c.post(f"/tenants/{acme}/questions", json={"question": HIRE}, headers=h(token))
+    assert asked.status_code == 202, asked.text
+    done = c.get(f"/tenants/{acme}/questions/{asked.json()['id']}", headers=h(token)).json()
+    assert done["status"] == "done", done
+    assert done["result"]["answer"]

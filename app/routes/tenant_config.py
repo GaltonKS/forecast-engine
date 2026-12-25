@@ -66,7 +66,9 @@ def read_config(tenant: Tenant = Depends(get_tenant), db: Session = Depends(get_
 def update_config(body: TenantConfigIn, tenant: Tenant = Depends(get_tenant),
                   db: Session = Depends(get_db)):
     _check_metrics(body.headline_metrics)
-    fields = body.model_dump(exclude={"cash_safety_line"})
+    # Read attributes, not model_dump: CamelModel drops unset/null optionals
+    # such as accentColor, and TenantConfig requires that key (as null).
+    fields = {key: getattr(body, key) for key in CONFIG_KEYS}
     profile = db.get(TenantProfile, tenant.id)
     if profile is None:
         profile = TenantProfile(tenant_id=tenant.id)

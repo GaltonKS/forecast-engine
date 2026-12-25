@@ -2,6 +2,7 @@
 
 Sign-in, sign-out and users are real now: see test_auth_users.py.
 Company config is real now: see test_config.py.
+Overview and the cash forecast are real now: see test_overview.py.
 
 The expected keys below are copied from src/types/index.ts in
 GaltonKS/mobileApp. (required keys, optional keys) per type. If the app's
@@ -105,35 +106,12 @@ def test_config_put_validates_metrics_and_needs_staff(env):
     assert c.put(f"/tenants/{t}/config", json=body, headers=h(key(c, "service"))).status_code == 200
 
 
-def test_overview(env):
+def test_overview_and_cash_forecast_wait_for_a_baseline(env):
     c, t, _ = env
-    o = c.get(f"/tenants/{t}/overview", headers=h()).json()
-    shape(o, "Overview")
-    shape(o["cash"], "CashSummary")
-    shape(o["cash"]["range"], "Range")
-    assert o["cash"]["horizonLabel"] == "in 3 months"
-    for m in o["metrics"]:
-        shape(m, "Metric")
-        if "change" in m:
-            shape(m["change"], "MetricChange")
-    assert len(o["nextSteps"]) == 2
-    for s in o["nextSteps"]:
-        shape(s, "NextStep")
-        assert s["action"]["type"] in ("ask", "saved", "forecast")
-
-
-@pytest.mark.parametrize("horizon,months", [("3m", 3), ("6m", 6), ("12m", 12)])
-def test_cash_forecast_horizons(env, horizon, months):
-    c, t, _ = env
-    f = c.get(f"/tenants/{t}/cash-forecast", params={"horizon": horizon}, headers=h()).json()
-    shape(f, "Forecast")
-    assert f["horizon"] == horizon and len(f["points"]) == months
-    for p in f["points"]:
-        shape(p, "ForecastPoint")
-        assert ISO_UTC.match(p["date"])
-    for s in f["stats"]:
-        shape(s, "StatTile")
-    assert 3 <= len(f["method"]) <= 5
+    overview = c.get(f"/tenants/{t}/overview", headers=h())
+    forecast = c.get(f"/tenants/{t}/cash-forecast", headers=h())
+    assert overview.status_code == 409 and overview.json()["detail"] == "Your forecast is still being prepared."
+    assert forecast.status_code == 409 and forecast.json()["detail"] == "Your forecast is still being prepared."
 
 
 def test_cash_forecast_rejects_weekly_horizons(env):
@@ -224,7 +202,7 @@ def test_stubs_keep_tenant_isolation(env, method, path, body):
     assert getattr(c, method)(f"/tenants/{bravo}{path}", headers=h(acme_key), **kw).status_code == 404
     assert getattr(c, method)(f"/tenants/{uuid.uuid4()}{path}", headers=h(), **kw).status_code == 404
     assert getattr(c, method)(f"/tenants/{acme}{path}", **kw).status_code == 401
-    assert getattr(c, method)(f"/tenants/{acme}{path}", headers=h(acme_key), **kw).status_code in (200, 201, 202, 204)
+    assert getattr(c, method)(f"/tenants/{acme}{path}", headers=h(acme_key), **kw).status_code in (200, 201, 202, 204, 409)
 
 
 def test_iso_is_utc_with_z():

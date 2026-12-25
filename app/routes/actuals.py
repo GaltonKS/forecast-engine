@@ -6,7 +6,7 @@ from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from engine import load_csv
 from engine.ingest import IngestError
 
+from ..baseline import schedule_refresh
 from ..config import Settings
 from ..deps import require_server, get_db, get_settings, get_tenant, load_monthly
 from ..jobs import NoData
@@ -70,6 +71,8 @@ class MonthlyRow(BaseModel):
 @router.post("/tenants/{tenant_id}/actuals/upload", response_model=UploadSummary,
              dependencies=[Depends(require_server)])
 async def upload_actuals(
+    request: Request,
+    background: BackgroundTasks,
     file: UploadFile = File(...),
     tenant: Tenant = Depends(get_tenant),
     db: Session = Depends(get_db),
@@ -146,6 +149,8 @@ async def upload_actuals(
                 "to get the balance sheet, cash flow and runway.")
     elif not ready:
         note = f"Balances end {balances.index.max():%Y-%m}; add {last:%Y-%m} to get the balance sheet and cash flow."
+    if monthly is not None:
+        schedule_refresh(request, background, tenant.id)
     return UploadSummary(
         rows_received=len(items),
         accounts=len(categories),

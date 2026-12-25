@@ -1,6 +1,6 @@
 # Mobile app API plan
 
-Status: Task 0.1 done 2026-12-22 (stubs marked with an `X-Stub: true` header); Task 1.1 done 2026-12-22; Task 1.2 done 2026-12-24. The backend work the GaltonKS mobile app (`GaltonKS/mobileApp`) needs from this engine.
+Status: Task 0.1 done 2026-12-22 (stubs marked with an `X-Stub: true` header); Task 1.1 done 2026-12-22; Task 1.2 done 2026-12-24; Task 1.3 done 2026-12-24. The backend work the GaltonKS mobile app (`GaltonKS/mobileApp`) needs from this engine.
 
 ## Decision
 
@@ -199,11 +199,11 @@ Goal: Endpoints 3 and 4, backed by `tenant_profiles`, with defaults.
 Owns: app/baseline.py, app/routes/overview.py, app/worker.py (beat schedule only), tests/test_overview.py
 Goal: Stored baselines (refreshed after upload, on request and nightly) and endpoints 5 and 6, built from them.
 Done when:
-- [ ] The metric catalog is computed from engine output and actuals, and each change has a server-decided `good`
-- [ ] Next steps follow the rules above
-- [ ] Horizons 3m, 6m and 12m are sliced from one 12-month baseline
-- [ ] 409 "still being prepared" when no baseline exists
-- [ ] The same data and seed give the same numbers
+- [x] The metric catalog is computed from engine output and actuals, and each change has a server-decided `good`
+- [x] Next steps follow the rules above
+- [x] Horizons 3m, 6m and 12m are sliced from one 12-month baseline
+- [x] 409 "still being prepared" when no baseline exists
+- [x] The same data and seed give the same numbers
 
 ### Task 1.4 — Questions in the app's shape
 Owns: app/routes/questions.py, llm/answer.py, tests/test_questions.py

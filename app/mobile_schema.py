@@ -273,6 +273,69 @@ class UsageEventIn(CamelModel):
     props: dict[str, str | int | float | bool] | None = Field(default=None, max_length=10)
 
 
+# ---- Conversations (docs/conversation-plan.md, endpoints C1 to C3) ----
+
+TurnStatus = Literal["queued", "running", "done", "failed"]
+
+
+class Conversation(CamelModel):
+    id: str
+    created_at: UtcDateTime
+
+
+class HistoryMessage(CamelModel):
+    """One prior message the app sends back under retention Option A."""
+
+    role: Literal["user", "assistant"]
+    text: str = Field(min_length=1, max_length=4000)
+
+
+class TurnIn(CamelModel):
+    message: str = Field(min_length=1, max_length=2000)
+    history: list[HistoryMessage] | None = Field(default=None, max_length=12)
+
+
+class RangeCard(CamelModel):
+    kind: Literal["range"]
+    result_id: str
+    range: Range
+    range_label: str
+
+
+class ComparisonRow(CamelModel):
+    label: str
+    value: str
+
+
+class ComparisonCard(CamelModel):
+    kind: Literal["comparison"]
+    result_ids: list[str]
+    rows: list[ComparisonRow]
+
+
+class MetricsCard(CamelModel):
+    kind: Literal["metrics"]
+    metrics: list[Metric]
+
+
+Card = Annotated[Union[RangeCard, ComparisonCard, MetricsCard], Field(discriminator="kind")]
+
+
+class Reply(CamelModel):
+    text: str
+    cards: list[Card]
+    suggestions: list[str] = Field(default_factory=list, max_length=3)
+
+
+class Turn(CamelModel):
+    id: str
+    status: TurnStatus
+    message: str
+    created_at: UtcDateTime
+    reply: Reply | None = None
+    error: str | None = None
+
+
 # ---- Push ----
 
 class DeviceTokenIn(CamelModel):

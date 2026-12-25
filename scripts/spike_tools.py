@@ -4,6 +4,7 @@
       LLM_REASONING_EFFORT=none python scripts/spike_tools.py
     python scripts/spike_tools.py --fake
     python scripts/spike_tools.py --baseline          # today's /query on first turns
+    python scripts/spike_tools.py --fake --baseline   # stand-in /query check, not the live before-number
     python scripts/spike_tools.py --json report.json
 
 Ten owner turns cover a greeting, a lookup, a books detail, a scenario, a
@@ -33,96 +34,20 @@ from llm.client import (  # noqa: E402
     chat_json,
     strip_fences,
 )
-from llm.evals import sample_accounts, sample_data  # noqa: E402
+from llm.evals import load_cases, sample_accounts, sample_data  # noqa: E402
 from llm.interpret import interpret  # noqa: E402
 from llm.prompt import build_context, render_context  # noqa: E402
+from llm.tools import tool_schemas  # noqa: E402
 
 EVALS = ROOT / "llm" / "evals_conversations.json"
 MAX_STEPS = 6
 
-TOOLS = [
-    {
-        "type": "function",
-        "function": {
-            "name": "get_numbers",
-            "description": "Headline metrics and the cash band at a horizon.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "horizon": {"type": "string", "description": "3m, 6m or 12m; default 3m"},
-                },
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "get_books_detail",
-            "description": "Monthly lines by category or account, plus receivables and payables.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "category": {"type": "string"},
-                    "account": {"type": "string"},
-                },
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "run_scenario",
-            "description": "Run one or more scenarios (overrides + dated adjustments).",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "name": {"type": "string"},
-                    "adjustments": {"type": "array", "items": {"type": "object"}},
-                    "overrides": {"type": "object"},
-                },
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "modify_scenario",
-            "description": "Change the current scenario and rerun. Keep fields the owner did not change.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "start": {"type": "string", "description": "YYYY-MM"},
-                    "value": {"type": "number"},
-                    "line": {"type": "string"},
-                },
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "compare_scenarios",
-            "description": "Compare two stored scenarios.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "resultIds": {"type": "array", "items": {"type": "string"}},
-                },
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "explain_assumptions",
-            "description": "Drivers, adjustments and warnings behind a result.",
-            "parameters": {
-                "type": "object",
-                "properties": {"resultId": {"type": "string"}},
-            },
-        },
-    },
-]
+def native_tools() -> list[dict]:
+    """OpenAI-style tools, using the same argument schemas as llm/tools.py."""
+    return [{"type": "function", "function": schema} for schema in tool_schemas()]
+
+
+TOOLS = native_tools()
 
 ACTION_SCHEMA = {
     "type": "object",
@@ -384,7 +309,7 @@ def native_body(cfg: LLMConfig, messages: list[dict]) -> dict:
         "messages": messages,
         "temperature": 0,
         "max_tokens": cfg.max_tokens,
-        "tools": TOOLS,
+        "tools": native_tools(),
         "tool_choice": "auto",
     }
     if cfg.reasoning_effort:
@@ -409,42 +334,68 @@ def run_turn(cfg: LLMConfig, mode: str, turn: dict, sys_text: str) -> dict:
     try:
         while steps < MAX_STEPS:
             steps += 1
-            if mode == "native":
-                data = post_chat(cfg, native_body(cfg, messages))
-                pt, ct = _usage(data)
-                prompt_tokens += pt
-                completion_tokens += ct
-                parsed = parse_native(data)
-            else:
-                res = chat_json(cfg, messages, ACTION_SCHEMA, "conversation_action")
-                prompt_tokens += res.prompt_tokens or 0
-                completion_tokens += res.completion_tokens or 0
-                parsed = parse_structured(res.content)
-
-            if parsed["kind"] == "unusable":
-                error = parsed.get("error") or "unusable"
+            parsed = None
+            for attempt in range(1, 3):
+                if mode == "native":
+                    data = post_chat(cfg, native_body(cfg, messages))
+                    pt, ct = _usage(data)
+                    prompt_tokens += pt
+                    completion_tokens += ct
+                    parsed = parse_native(data)
+                else:
+                    try:
+                        res = chat_json(cfg, messages, ACTION_SCHEMA, "conversation_action")
+                    except LLMBadOutput as e:
+                        parsed = {"kind": "unusable", "calls": [], "text": "", "error": str(e)}
+                    else:
+                        prompt_tokens += res.prompt_tokens or 0
+                        completion_tokens += res.completion_tokens or 0
+                        parsed = parse_structured(res.content)
+                if parsed["kind"] != "unusable":
+                    break
+                if attempt == 1:
+                    messages.append({"role": "assistant", "content": parsed.get("text") or ""})
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            f"That reply can't be used: {parsed.get('error') or 'unusable'}. "
+                            "Reply again with the corrected action only."
+                        ),
+                    })
+                    parsed = None
+            if parsed is None or parsed["kind"] == "unusable":
+                error = (parsed or {}).get("error") or "unusable"
                 break
             if parsed["kind"] == "reply":
                 reply = parsed["text"]
                 break
-            for call in parsed["calls"]:
-                name = call.get("name") or ""
-                tools_called.append(name)
-                result = stub_result(name, call.get("args"))
-                if mode == "native":
-                    # Keep the assistant tool_calls message, then the tool result.
-                    if steps == 1 or messages[-1]["role"] != "assistant" or not messages[-1].get("tool_calls"):
-                        messages.append({
-                            "role": "assistant",
-                            "content": parsed.get("text") or None,
-                            "tool_calls": [{
-                                "id": call["id"],
-                                "type": "function",
-                                "function": {"name": name, "arguments": json.dumps(call.get("args") or {})},
-                            }],
-                        })
+            if mode == "native":
+                # One assistant message holds every tool call from this step,
+                # then one tool message per call. A second assistant message
+                # in between is rejected by OpenAI-compatible servers.
+                tool_calls = []
+                for call in parsed["calls"]:
+                    name = call.get("name") or ""
+                    tools_called.append(name)
+                    tool_calls.append({
+                        "id": call["id"],
+                        "type": "function",
+                        "function": {"name": name, "arguments": json.dumps(call.get("args") or {})},
+                    })
+                messages.append({
+                    "role": "assistant",
+                    "content": parsed.get("text") or None,
+                    "tool_calls": tool_calls,
+                })
+                for call in parsed["calls"]:
+                    name = call.get("name") or ""
+                    result = stub_result(name, call.get("args"))
                     messages.append({"role": "tool", "tool_call_id": call["id"], "content": json.dumps(result)})
-                else:
+            else:
+                for call in parsed["calls"]:
+                    name = call.get("name") or ""
+                    tools_called.append(name)
+                    result = stub_result(name, call.get("args"))
                     messages.append({"role": "assistant", "content": json.dumps({
                         "action": "call", "text": None, "tool": name, "args": call.get("args") or {},
                     })})
@@ -493,7 +444,10 @@ def fake_transport() -> httpx.MockTransport:
         body = json.loads(request.content)
         messages = body["messages"]
         user_msgs = [m["content"] for m in messages if m["role"] == "user"]
-        owner = next((c for c in reversed(user_msgs) if not str(c).startswith("TOOL RESULT")), "")
+        owner = next((
+            c for c in reversed(user_msgs)
+            if not str(c).startswith("TOOL RESULT") and not str(c).startswith("That reply can't be used:")
+        ), "")
         tool_results = [
             m for m in messages
             if m["role"] == "tool" or str(m.get("content", "")).startswith("TOOL RESULT")
@@ -560,6 +514,82 @@ def fake_transport() -> httpx.MockTransport:
         if kind == "reply":
             return reply_text(text) if native else structured_reply(text)
         return native_call(name, args) if native else structured_call(name, args)
+
+    return httpx.MockTransport(handler)
+
+
+EMPTY_OVERRIDES = {
+    "revenue_base": None, "revenue_growth": None, "revenue_growth_annual": None,
+    "gross_margin": None, "opex_base": None, "opex_growth": None, "opex_growth_annual": None,
+    "other_net": None, "dso_days": None, "dio_days": None, "dpo_days": None,
+    "capex_monthly": None, "depreciation_monthly": None, "useful_life_months": None,
+    "interest_rate": None, "tax_rate": None,
+}
+
+
+def query_ideal(prompt: str, expect: dict) -> dict:
+    """A valid /query reply for the stand-in baseline. Live scoring uses the model."""
+    known = {case["prompt"]: case["ideal"] for case in load_cases()}
+    if prompt in known:
+        return known[prompt]
+    intent = expect.get("intent")
+    if intent == "unsupported":
+        return {
+            "intent": "unsupported",
+            "explanation": "Not a forecast question.",
+            "assumptions": [],
+            "horizon_months": None,
+            "scenarios": [],
+            "unsupported_reason": "This is not a forecast scenario.",
+        }
+    if intent == "scenarios":
+        return {
+            "intent": "scenarios",
+            "explanation": "Read as a what-if on the sample company.",
+            "assumptions": [],
+            "horizon_months": None,
+            "scenarios": [{
+                "name": "Scenario",
+                "overrides": EMPTY_OVERRIDES,
+                "adjustments": [{
+                    "line": "opex",
+                    "kind": "add",
+                    "timing": "monthly",
+                    "value": 20000,
+                    "start": "2026-03",
+                    "end": None,
+                    "label": "Change",
+                    "useful_life_months": None,
+                }],
+            }],
+            "unsupported_reason": None,
+        }
+    return {
+        "intent": "baseline",
+        "explanation": "The forecast as it stands.",
+        "assumptions": [],
+        "horizon_months": None,
+        "scenarios": [],
+        "unsupported_reason": None,
+    }
+
+
+def baseline_fake_transport() -> httpx.MockTransport:
+    """Stand-in /query model for --fake --baseline. Not the live before-number."""
+    by_prompt = {
+        case["turns"][0]["message"]: query_ideal(case["turns"][0]["message"], case["turns"][0].get("query") or {})
+        for case in load_conversation_cases()
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        prompt = next(m["content"] for m in body["messages"] if m["role"] == "user")
+        ideal = by_prompt.get(prompt)
+        content = json.dumps(ideal) if ideal is not None else "{}"
+        return httpx.Response(200, json={
+            "choices": [{"message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 1500, "completion_tokens": 120},
+        })
 
     return httpx.MockTransport(handler)
 
@@ -640,17 +670,25 @@ def main():
 
     cfg = LLMConfig.from_env()
     if args.fake:
-        cfg = LLMConfig(base_url="http://fake/v1", model="fake", transport=fake_transport(),
+        transport = baseline_fake_transport() if args.baseline else fake_transport()
+        cfg = LLMConfig(base_url="http://fake/v1", model="fake", transport=transport,
                         guided="json_schema", reasoning_effort=None)
+    elif cfg.reasoning_effort is None:
+        # Qwen thinks by default; DEPLOY.md sets this so the answer lands in content.
+        cfg.reasoning_effort = "none"
     if not cfg.configured:
         sys.exit("Set LLM_BASE_URL and LLM_MODEL (or use --fake).")
 
     report: dict = {"model": cfg.model}
+    failed = False
 
     if args.baseline:
         rows = score_query_baseline(cfg)
         print_baseline(rows, cfg.model)
         report["baseline"] = rows
+        if args.fake:
+            print("Fake /query baseline is a stand-in check. The live before-number needs the configured model.")
+            failed = not all(r["passed"] for r in rows)
     else:
         monthly, balances = sample_data()
         ctx = build_context(monthly, balances, sample_accounts())
@@ -662,9 +700,17 @@ def main():
                 results.append(run_turn(cfg, mode, turn, sys_text))
         print_spike(results, cfg.model)
         report["spike"] = results
+        # Fake mismatches fail the self-check. A live run records the score even
+        # when some turns miss; it fails only when every turn errored.
+        if args.fake:
+            failed = not all(r["matched"] for r in results)
+        else:
+            failed = all(r["error"] for r in results)
 
     if args.json:
         Path(args.json).write_text(json.dumps(report, indent=1))
+    if failed:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

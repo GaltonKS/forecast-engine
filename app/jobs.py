@@ -216,6 +216,7 @@ def run_turn_job(db: Session, job: Job) -> dict:
     payload = {
         "reply": turn.reply_json(),
         "tool_calls": turn.tool_calls,
+        "tool_trace": turn.tool_trace,
         "prompt_tokens": turn.prompt_tokens,
         "completion_tokens": turn.completion_tokens,
         "scenario": turn.scenario,

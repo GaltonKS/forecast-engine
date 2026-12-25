@@ -157,8 +157,10 @@ Done when:
 Owns: scripts/eval_conversations.py (new), tests/test_eval_conversations.py
 Goal: Score every conversation in `evals_conversations.json` (tool calls right, numbers verified, banned phrases absent) against a real endpoint, and against the fake server in CI.
 Done when:
-- [ ] One command prints pass rate per case and overall, plus average tool calls and tokens per turn
+- [x] One command prints pass rate per case and overall, plus average tool calls and tokens per turn
 - [ ] Pass rate recorded here before Task 2.2 ships
+
+Fake server (`python scripts/eval_conversations.py --fake`): 16/16 cases, average 0.91 tool calls and 228.8 tokens per turn. Live endpoint pass rate still needs `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY`.
 
 ### Task 2.2 — App switch and isolation
 Owns: tests/test_isolation.py (conversation routes), docs/mobile-api-plan.md (pointer to this plan)

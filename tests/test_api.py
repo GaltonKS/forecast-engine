@@ -341,8 +341,9 @@ def test_query_runs_scenarios_and_saves_them_with_the_prompt(client, tenant, fak
     assert res["summary"][2] == "Hire 4: net income -400k vs baseline; revenue unchanged."
     assert res["llm"]["model"] == "fake" and res["llm"]["attempts"] == 1
     saved = client.get(f"/tenants/{tenant}/forecasts", headers=H).json()
-    assert {f["id"] for f in saved} == set(res["forecast_ids"])
-    assert all(f["prompt"] == prompt for f in saved)
+    prompted = [f for f in saved if f["prompt"] == prompt]
+    assert {f["id"] for f in prompted} == set(res["forecast_ids"])
+    assert all(f["prompt"] in (None, prompt) for f in saved)
 
 
 def test_query_baseline_and_horizon(client, tenant, fake_llm):
@@ -370,7 +371,8 @@ def test_query_fails_cleanly_when_model_is_down(client, tenant, fake_llm):
     upload(client, tenant, SAMPLE.read_bytes())
     job = ask(client, tenant, "Raise prices 5% starting in April")
     assert job["status"] == "failed" and job["error"].startswith("Model endpoint returned 503; still unavailable")
-    assert client.get(f"/tenants/{tenant}/forecasts", headers=H).json() == []
+    saved = client.get(f"/tenants/{tenant}/forecasts", headers=H).json()
+    assert all(f["prompt"] is None for f in saved)  # upload may store a baseline; the failed query must not
 
 
 def test_query_warnings_reach_the_caller(client, tenant, fake_llm):

@@ -1,10 +1,15 @@
-"""Minimal client for an OpenAI-compatible chat endpoint (vLLM on Modal or RunPod).
+"""Minimal client for an OpenAI-compatible chat endpoint.
 
+Works with a Modal Model API (pay per token) or a self-hosted vLLM server.
 Only /chat/completions is used. Structured output is requested one of three
 ways (LLM_GUIDED), because servers differ:
   json_schema  OpenAI-style response_format (current vLLM, most hosted APIs)
   guided_json  vLLM's old extra parameter; removed in vLLM 0.12, only for old servers
   none         no constraint; the reply is parsed and validated anyway
+
+LLM_REASONING_EFFORT, when set, is sent as reasoning_effort. Use "none" on
+models that think by default, so the JSON answer lands in content and
+thinking tokens are not billed.
 
 A GPU endpoint that scales to zero answers 503 (or can't be reached) while a
 container starts, which can take minutes. Those responses are retried with
@@ -46,6 +51,7 @@ class LLMConfig:
     timeout_seconds: float = 180.0  # GPU containers can take a minute+ to cold start
     guided: str = "json_schema"
     max_tokens: int = 1500
+    reasoning_effort: str | None = None  # e.g. "none" to turn thinking off
     transport: httpx.BaseTransport | None = field(default=None, repr=False)  # tests
 
     @classmethod
@@ -57,6 +63,7 @@ class LLMConfig:
             timeout_seconds=float(os.getenv("LLM_TIMEOUT_SECONDS", "180")),
             guided=os.getenv("LLM_GUIDED", "json_schema"),
             max_tokens=int(os.getenv("LLM_MAX_TOKENS", "1500")),
+            reasoning_effort=os.getenv("LLM_REASONING_EFFORT") or None,
         )
 
     @property
@@ -133,6 +140,8 @@ def chat_json(cfg: LLMConfig, messages: list[dict], schema: dict, schema_name: s
         }
     elif cfg.guided == "guided_json":
         body["guided_json"] = schema
+    if cfg.reasoning_effort:
+        body["reasoning_effort"] = cfg.reasoning_effort
     headers = {"Authorization": f"Bearer {cfg.api_key}"} if cfg.api_key else {}
     url = cfg.base_url.rstrip("/") + "/chat/completions"
 

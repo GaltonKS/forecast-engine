@@ -14,7 +14,7 @@
 | Celery worker | Render | Runs forecast jobs and calls the model |
 | Postgres | Render | Financial data, saved forecasts and their assumptions |
 | Forecast engine | Render (in the worker) | Driver model producing 3 statements (income, balance sheet, cash flow); Prophet / ARIMA / LightGBM; Monte Carlo P10/P50/P90; backtest on recent months |
-| Open model (vLLM) | GPU on Modal / RunPod | Turns a prompt into scenario JSON using guided JSON output |
+| Open model | Modal Model API | Turns a prompt into scenario JSON using guided JSON output |
 | Data sources | outside | QuickBooks, Xero, CSV and bank feeds, ingested into Postgres |
 
 ## Build order
@@ -23,7 +23,7 @@
 2. FastAPI wired to frontend — **done** (API built; frontend wiring pending)
 3. Statistical / ML forecasting — **done** (seasonality, ETS, ARIMA, Prophet, backtest selection; LightGBM deferred, see below)
 4. Scenarios + Monte Carlo — **done** (dated adjustments, scenario comparison, calibrated P10/P50/P90, Valkey + Celery queue)
-5. LLM prompt layer (open model) — **code done**; needs a deployed model endpoint and an eval run (see below)
+5. LLM prompt layer (open model) — **code done**; Modal Model API scored 25/25 on the eval (see below)
 
 ## Where the code stands vs. the plan (after step 5)
 
@@ -65,11 +65,9 @@ warnings, a code-written summary and the full comparison.
   between the uncertainty in revenue and costs.
 - **CSV only.** QuickBooks, Xero and bank feeds should each be a connector that
   outputs the same `LineItem` format, so the engine and API don't change.
-- **Model not deployed or chosen yet.** Everything around the model is built
-  and tested with a stand-in. Still to do: deploy vLLM on Modal or RunPod, set
-  `LLM_BASE_URL` / `LLM_MODEL` / `LLM_API_KEY`, run `scripts/eval_llm.py`, and
-  tune `llm/prompt.py` until the eval passes. A 7-8B instruct model with
-  constrained decoding is a reasonable first try; the eval decides.
+- **Model host.** `/query` calls a Modal Model API (`Qwen/Qwen4-35B-A3B`) and
+  is scored with `scripts/eval_llm.py`. The self-hosted GPU in
+  `deploy/modal_vllm.py` remains available if dedicated capacity is needed.
 - **One prompt, no conversation.** Each `/query` stands alone. Follow-ups
   ("now make it 3 engineers") would need the previous interpretation passed
   back in.
@@ -103,8 +101,8 @@ warnings, a code-written summary and the full comparison.
 - **Prompts sent to the model:** this conflicts with the code today. `/query`
   stores the prompt in `jobs.request` and `forecasts.prompt`, and the model's
   interpretation in `jobs.result`. Meeting "not retained" means dropping or
-  redacting those, and confirming that the model host (vLLM on Modal or
-  RunPod) keeps no request logs.
+  redacting those, and confirming that the model host keeps no request logs
+  (Modal Model APIs have zero data retention by default).
 - **Access / audit log:** none exists yet. API calls aren't recorded per
   user or tenant beyond the platform's own request logs.
 
@@ -132,7 +130,7 @@ time.
 | Brain, logo, sign-in branding | Folder in the image | Stored per company, loaded by hostname |
 | Financial data | `data.js` in the image, CSV uploads on the volume | Engine tenant: actuals, balances, forecasts |
 | Forecast math | `app/engine.js` in the browser | This engine, called by the Pilot server; the browser draws the results |
-| Assistant | Browser builds the prompt; server forwards it to Claude | Engine `/query`, on the open model (GPU endpoint) |
+| Assistant | Browser builds the prompt; server forwards it to Claude | Engine `/query`, on the open model (Modal Model API) |
 | Sign-in | Client and owner passwords per app | User accounts per company; separate staff accounts |
 | Saved ideas, chat, usage log | Files on each app's volume | One database, scoped by company |
 | Onboarding | `tools/deploy-fly.sh` | `tools/publish.js` (new); live in seconds |
@@ -263,7 +261,7 @@ is ready; no client runs on a half-switched mix. Rough order:
 **Decision: the open model, as the engine's `/query` was built for.** Pilot's
 assistant moves from Claude to the engine:
 
-- The GPU endpoint (`deploy/modal_vllm.py`) is needed before the switch, and
+- The Model API is needed before the switch, and
   `scripts/eval_llm.py` gains cases for Pilot's levers (units, offerings,
   prices) once the engine supports them.
 - The engine's scenario JSON grows to express those levers.
@@ -300,7 +298,7 @@ assistant moves from Claude to the engine:
 
 1. Engine: service key plus tenant scoping, the `data.js` loader, then the
    gaps above (sales detail, levers, weekly cash).
-2. GPU endpoint deployed and passing the eval, including the new lever cases.
+2. Model API passing the eval, including the new lever cases.
 3. Pilot: the shared app (company from hostname, user and staff accounts,
    records in the Pilot database), alongside today's folder mode for local
    previews.
@@ -323,3 +321,25 @@ assistant moves from Claude to the engine:
 Still open: how the assistant's explanation is written (see Assistant), the
 email sender for invites and resets, and whether Pilot's tax rules move into
 the engine.
+
+### Decision update (Dec 4, 2026): the mobile app
+
+**The GaltonKS mobile app calls the engine directly, and the engine gains user
+accounts, sessions, company settings, saved ideas and the usage log.** See
+`docs/mobile-api-plan.md` for the endpoints and tables.
+
+- **Decision 1 changes for the mobile app:** the per-company records the app
+  needs (`users`, `sessions`, `tenant_profiles`, `saved_ideas`,
+  `usage_events`, plus `baseline_forecasts`) live in this engine's database,
+  not a separate Pilot database. A shared web Pilot app can use the same user
+  endpoints later rather than building its own.
+- **Decision 3 still holds** (user accounts per company, no shared
+  passwords), but the accounts are built here.
+- Unchanged: the engine does the math and code writes every number the user
+  reads; a caller that may not see a tenant gets the same 404 as for one that
+  doesn't exist; API keys are for servers and admin only and never ship in
+  the app, which signs in as a user.
+
+The new routes are in `app/routes/` (one file per area) with response models
+in `app/mobile_schema.py`, camelCase to match the app's types. Existing routes
+keep snake_case.

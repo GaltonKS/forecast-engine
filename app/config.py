@@ -36,3 +36,11 @@ class Settings:
     max_upload_bytes: int = field(
         default_factory=lambda: int(os.getenv("MAX_UPLOAD_MB", "10")) * 1024 * 1024
     )
+    # App questions per tenant per day. Each one calls the GPU model.
+    question_daily_limit: int = field(
+        default_factory=lambda: int(os.getenv("QUESTION_DAILY_LIMIT", "50"))
+    )
+    # Usage events per signed-in user per hour.
+    usage_hourly_limit: int = field(
+        default_factory=lambda: int(os.getenv("USAGE_HOURLY_LIMIT", "600"))
+    )

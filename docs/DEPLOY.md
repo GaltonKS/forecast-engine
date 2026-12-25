@@ -4,7 +4,7 @@ Three things go live, in this order. Each ends with a check, so a problem
 shows up at the step that caused it.
 
 1. Render: API, worker, Valkey queue, Postgres
-2. Modal: the GPU model for `/query` (optional to start; everything else works without it)
+2. Modal: a Model API for `/query` (optional to start; everything else works without it)
 3. Your frontend, calling the API from its backend
 
 You'll need accounts on Render and Modal, and this repo on GitHub.
@@ -45,57 +45,70 @@ tenant called `smoke-test <time>` per run (there's no delete endpoint yet).
 
 ## 2. The model on Modal
 
+`/query` uses a Modal Model API: an open-weight model, billed per token, with
+no GPU to keep warm and no cold start. Leaving the endpoint in place costs
+nothing. You pay only when a question is asked.
+
 1. Install and log in:
 
    ```bash
    pip install modal && modal setup
    ```
 
-2. Create the key that protects the endpoint (any long random string; keep it):
+2. Create a proxy token. The secret is shown once. Join the token id and
+   secret with a period; that string is `LLM_API_KEY`.
 
    ```bash
-   modal secret create forecast-llm VLLM_API_KEY=<long random string>
+   modal workspace proxy-tokens create --name forecast-engine
+   modal workspace proxy-tokens allow <token id> main
    ```
 
-3. Deploy:
+3. Create the shared endpoint:
 
    ```bash
-   modal deploy deploy/modal_vllm.py
+   modal endpoint create --shared --name forecast-query --model Qwen/Qwen4-35B-A3B
+   modal endpoint info forecast-query
    ```
 
-   It prints the endpoint URL. Default model `Qwen/Qwen2.5-7B-Instruct` on
-   one L4 GPU; change with `LLM_HF_MODEL=... LLM_GPU=... modal deploy ...`.
+   Copy the service URL. `LLM_BASE_URL` is that URL plus `/v1`.
+   `LLM_MODEL` is `Qwen/Qwen4-35B-A3B`.
 
-4. Check the endpoint directly. The **first request starts a GPU and
-   downloads the weights (several minutes)**; until it's up you'll get 503s.
-   Later cold starts are faster because the weights are cached.
+4. Check the endpoint directly:
 
    ```bash
-   curl "$MODAL_URL/v1/chat/completions" -H "Authorization: Bearer $VLLM_API_KEY" \
+   curl "$LLM_BASE_URL/chat/completions" -H "Authorization: Bearer $LLM_API_KEY" \
         -H 'content-type: application/json' \
-        -d '{"model":"forecast-llm","messages":[{"role":"user","content":"Reply with OK"}]}'
+        -d '{"model":"Qwen/Qwen4-35B-A3B","reasoning_effort":"none","messages":[{"role":"user","content":"Reply with OK"}]}'
    ```
 
 5. Score it on the eval set before connecting it:
 
    ```bash
-   LLM_BASE_URL="$MODAL_URL/v1" LLM_MODEL=forecast-llm LLM_API_KEY="$VLLM_API_KEY" python scripts/eval_llm.py
+   LLM_BASE_URL=... LLM_MODEL=Qwen/Qwen4-35B-A3B LLM_API_KEY=... \
+     LLM_REASONING_EFFORT=none python scripts/eval_llm.py
    ```
 
    25 cases: hires, price changes, monthly vs annual growth, loans, tax,
    equipment, runway, off-topic and injection prompts. Failures print what the
-   model produced. Tune `llm/prompt.py` or try a larger model until it passes.
+   model produced. Tune `llm/prompt.py` or try another Model API model until
+   it passes. `LLM_REASONING_EFFORT=none` turns thinking off so the JSON
+   answer is not billed as reasoning tokens.
 
 6. In Render, set on **both** `forecast-api` and `forecast-worker`:
 
    | variable | value |
    |---|---|
-   | `LLM_BASE_URL` | the Modal URL + `/v1` |
-   | `LLM_MODEL` | `forecast-llm` |
-   | `LLM_API_KEY` | the `VLLM_API_KEY` value |
+   | `LLM_BASE_URL` | the Model API URL + `/v1` |
+   | `LLM_MODEL` | `Qwen/Qwen4-35B-A3B` |
+   | `LLM_API_KEY` | `<token id>.<token secret>` |
+   | `LLM_REASONING_EFFORT` | `none` |
 
    Both services redeploy. Leave `LLM_GUIDED` unset (`json_schema` is right for
-   current vLLM; `guided_json` was removed in vLLM 0.12).
+   Model APIs and current vLLM; `guided_json` was removed in vLLM 0.12).
+
+A self-hosted GPU (`deploy/modal_vllm.py`) is still in the repo if you later
+need dedicated capacity. That path bills GPU time and has a cold start after
+idle.
 
 **Check**: the full smoke test, including `/query`:
 
@@ -103,10 +116,10 @@ tenant called `smoke-test <time>` per run (there's no delete endpoint yet).
 python scripts/smoke_test.py --url https://forecast-api.onrender.com --key "$API_KEY"
 ```
 
-The `query` line prints how the prompt was read and the summary. If the GPU
-was idle it waits for the cold start (up to `LLM_TIMEOUT_SECONDS`, default
-180s, then the job fails with "still unavailable"; raise it if first starts
-take longer).
+The `query` line prints how the prompt was read and the summary. A Model API
+answers without a GPU cold start. If you use a self-hosted GPU that was idle,
+the job waits up to `LLM_TIMEOUT_SECONDS` (default 180s) and then fails with
+"still unavailable".
 
 ## 3. The frontend
 
@@ -134,8 +147,8 @@ take longer).
 ## Costs while testing
 
 - Render: web service, worker and Valkey are each billed monthly while they exist.
-- Modal: the GPU bills only while a container runs: from a request until 10
-  idle minutes later (`scaledown_window`). No requests, no GPU cost.
+- Modal Model API: billed per token, and only when a question is asked. An
+  idle endpoint costs nothing.
 
 ## When something fails
 
@@ -147,9 +160,9 @@ take longer).
 | `forecast job` still `queued` | `forecast-worker` not running, or its `REDIS_URL` differs from the API's |
 | `forecast job` still `running` | worker crashed mid-job; check its logs |
 | `query` SKIP | `LLM_BASE_URL` / `LLM_MODEL` not set on `forecast-api` |
-| `query` fails "still unavailable" | GPU cold start longer than `LLM_TIMEOUT_SECONDS`, or the Modal app isn't deployed |
-| `query` fails "rejected the request (401)" | `LLM_API_KEY` doesn't match `VLLM_API_KEY` |
-| `query` fails "rejected the request (404)" | `LLM_BASE_URL` missing `/v1`, or `LLM_MODEL` isn't `forecast-llm` |
+| `query` fails "still unavailable" | the Model API is down, or a self-hosted GPU cold start ran past `LLM_TIMEOUT_SECONDS` |
+| `query` fails "rejected the request (401)" | `LLM_API_KEY` is not `<token id>.<token secret>`, or the token is not allowed on the environment |
+| `query` fails "rejected the request (404)" | `LLM_BASE_URL` missing `/v1`, or `LLM_MODEL` isn't the model the endpoint serves |
 
 ## Before real customer data
 

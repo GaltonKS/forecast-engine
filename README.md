@@ -14,7 +14,7 @@ turns the prompt into scenario JSON, and the engine does the math.
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the target architecture,
 build order, and what's still missing.
 [docs/DEPLOY.md](docs/DEPLOY.md) walks through deploying the whole pipeline
-(Render, the model on Modal, the frontend) with a check after each step.
+(Render, a Modal Model API, the frontend) with a check after each step.
 
 ```
 engine/            the math (step 1)
@@ -28,7 +28,7 @@ engine/            the math (step 1)
 llm/               the prompt layer (step 5): prompt -> checked scenario JSON
   schema.py        what the model must return (sent as a JSON schema) + API models
   prompt.py        instructions and the company context sent with each prompt
-  client.py        OpenAI-compatible client for vLLM (Modal / RunPod)
+  client.py        OpenAI-compatible client for a Modal Model API or vLLM
   interpret.py     parse, check, retry once, flag suspicious values
   summary.py       plain-language results, written by code from engine numbers
   evals.json       prompts with the scenario each should produce
@@ -92,6 +92,7 @@ TEST_DATABASE_URL=postgresql://user@localhost/forecast_test pytest -q tests/test
 | `LLM_MODEL`    | model name the endpoint serves                             |
 | `LLM_API_KEY`  | sent as a Bearer token, if the endpoint needs one          |
 | `LLM_GUIDED`   | `json_schema` (default; current vLLM), `guided_json` (vLLM before 0.12 only) or `none` |
+| `LLM_REASONING_EFFORT` | sent as `reasoning_effort` when set; use `none` on models that think by default |
 | `LLM_TIMEOUT_SECONDS` | wait for the model (default 180, for GPU cold starts) |
 | `JOB_TIMEOUT_MINUTES` | a job still queued or running after this long is marked failed (default 10) |
 | `MAX_UPLOAD_MB`| upload size limit (default 10)                             |
@@ -123,6 +124,28 @@ exist, so it can't learn which tenants exist.
 Keys are stored as SHA-256 hashes. Each shows its first 12 characters
 (`prefix`) and when it was last used, so an unused or leaked key can be found
 and revoked.
+
+### People in the mobile app (user sessions)
+
+People at a company sign in with email and password and get a session token
+(`fes_...`), sent as `Authorization: Bearer <token>` like a key. A session
+reaches that person's own company only (other companies are a 404), can't
+create tenants or manage keys, and can't use the server-only routes: upload,
+`POST /forecasts`, the raw job routes and `/query` (403). The app's routes are
+in `docs/mobile-api-plan.md`.
+
+| method | path | what it does |
+|---|---|---|
+| POST | `/auth/sign-in` | `{"email", "password"}` returns `{token, user, tenantId, expiresAt}`; sessions last 30 days |
+| POST | `/auth/sign-out` | revokes the token sent with the call; always 204 |
+| POST | `/tenants/{id}/users` | admin or service key: create `{"email", "firstName", "password"}` (12+ characters) |
+
+A wrong password and an unknown email get the same 401. An email is locked
+for 15 minutes after 10 failed attempts, counted in Valkey (in memory with no
+queue configured). Passwords are hashed with scrypt; session tokens are stored
+as SHA-256 hashes. Until invites exist, create accounts with
+`python scripts/create_user.py --url ... --tenant ... --email ... --first-name ... --generate`
+and share the password by hand.
 
 | method | path                                         | what it does                          |
 |--------|----------------------------------------------|---------------------------------------|
@@ -370,7 +393,7 @@ understood" before running anything.
 **How the model is used.** The model sees the instructions, a short company
 context (last actual month, first forecast month, current drivers, recent
 averages) and the prompt. It must answer in the `LLMOutput` JSON shape, enforced
-by constrained decoding on vLLM. Code then checks every value; an unusable reply
+by constrained decoding on the model endpoint. Code then checks every value; an unusable reply
 gets one retry with the error. The model never sees other tenants' data, and
 its output can only become scenario inputs, so a prompt can't make it do
 anything else. If the endpoint is down or slow, the job fails with a clear
@@ -425,6 +448,9 @@ simulation noise. A fixed $30k/month hire shows as exactly -$30k/month.
 - Keys are for server-to-server calls. If a frontend calls this API straight
   from the browser, its key is visible to users. Call it from the frontend's
   own backend.
+- The mobile app never holds a key: people sign in and the app uses their
+  session token, which reaches only their company and not the server-only
+  routes.
 - Every query is scoped by tenant. A forecast from one tenant returns 404 under
   another, and a tenant key can't reach any tenant but its own.
 - Don't hand out the admin key. Give each app a tenant or service key, so one

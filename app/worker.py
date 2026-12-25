@@ -2,15 +2,20 @@
 
 Reads REDIS_URL (the Valkey connection string) and DATABASE_URL. Results are
 written to the jobs table, not to Celery's result backend.
+
+Nightly baselines need Celery beat as well:
+    celery -A app.worker beat --loglevel INFO
 """
 from __future__ import annotations
 
 import uuid
 
 from celery import Celery
+from celery.schedules import crontab
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from .baseline import REFRESH_ALL_TASK, REFRESH_TASK, refresh_all_baselines, refresh_baseline_task
 from .config import Settings
 # Imported here, not inside the task: Celery puts the project root on sys.path
 # only while it loads this module, so a lazy import fails in the worker
@@ -34,6 +39,12 @@ def make_celery(broker_url: str | None) -> Celery:
         # If Valkey is down, give up in about a second so the API can answer 503
         # instead of holding the request open.
         task_publish_retry_policy={"max_retries": 2, "interval_start": 0, "interval_step": 0.3},
+        beat_schedule={
+            "nightly-baselines": {
+                "task": REFRESH_ALL_TASK,
+                "schedule": crontab(hour=2, minute=0),
+            },
+        },
     )
     return app
 
@@ -54,3 +65,13 @@ def _session_factory() -> sessionmaker:
 @celery_app.task(name=TASK_NAME)
 def run_job(job_id: str) -> None:
     execute_job(_session_factory(), uuid.UUID(job_id))
+
+
+@celery_app.task(name=REFRESH_TASK)
+def refresh_baseline_job(tenant_id: str) -> None:
+    refresh_baseline_task(_session_factory(), uuid.UUID(tenant_id))
+
+
+@celery_app.task(name=REFRESH_ALL_TASK)
+def refresh_all_baselines_job() -> None:
+    refresh_all_baselines(_session_factory())

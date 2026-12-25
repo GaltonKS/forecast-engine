@@ -103,6 +103,13 @@ def test_request_is_openai_compatible_with_json_schema():
     assert rf["type"] == "json_schema" and rf["json_schema"]["strict"] is True
     assert rf["json_schema"]["schema"] == LLMOutput.model_json_schema()
     assert "guided_json" not in body
+    assert "reasoning_effort" not in body
+
+
+def test_reasoning_effort_is_sent_when_configured():
+    t, seen = scripted(reply(json.dumps(CASES["price-rise"]["ideal"])))
+    interpret(CASES["price-rise"]["prompt"], MONTHLY, cfg(t, reasoning_effort="none"))
+    assert seen[0]["body"]["reasoning_effort"] == "none"
 
 
 @pytest.mark.parametrize("mode", ["guided_json", "none"])

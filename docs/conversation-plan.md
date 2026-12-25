@@ -105,10 +105,10 @@ Owns: scripts/spike_tools.py (new), llm/evals_conversations.json (new), docs/con
 Goal: Know which action mode to build on, settle retention, and measure today's failure rate.
 Done when:
 - [ ] `scripts/spike_tools.py` tries native `tools` and the structured action against the configured model on 10 turns; results recorded here
-- [ ] `llm/evals_conversations.json` holds at least 15 multi-turn conversations from the sample data: follow-ups ("March instead"), two questions in one, vague questions, "why?", off-topic, and a question the engine can't answer
-- [ ] Each case lists per turn: expected tool calls (name + key args), numbers the reply may contain, and phrases it must not contain
+- [x] `llm/evals_conversations.json` holds at least 15 multi-turn conversations from the sample data: follow-ups ("March instead"), two questions in one, vague questions, "why?", off-topic, and a question the engine can't answer
+- [x] Each case lists per turn: expected tool calls (name + key args), numbers the reply may contain, and phrases it must not contain
 - [ ] Current `/query` scored on the first turn of each case, so we have a before number
-- [ ] Retention option (A or B) chosen and written under Decisions below
+- [x] Retention option (A or B) chosen and written under Decisions below
 
 ### Task 0.2 — Contracts and stubs
 Owns: app/mobile_schema.py (new models only), app/routes/conversations.py (new), app/models.py (new tables only), tests/test_conversation_stubs.py
@@ -173,7 +173,9 @@ Done when:
 
 ## Decisions
 - 2026-12-25: conversation-first, engine and books as tools. Model API (not self-hosted GPU) for cost and speed.
-- Pending (Task 0.1): action mode; retention option.
+- 2026-12-25: retention **Option A**. The app keeps the transcript and sends the last 12 messages with each turn. The server stores conversation id, tenant, user, the current scenario (overrides and adjustments, no free text) and result ids, for 30 days. Nothing the owner typed is stored server-side. `ARCHITECTURE.md` keeps "prompts and figures sent to the model: not retained".
+- Pending (Task 0.1): action mode. `scripts/spike_tools.py --fake` matches 10/10 turns in both native `tools` and structured action. The live run against `Qwen/Qwen4-35B-A3B` still needs `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY`. Until that run, Task 1.2 should default to the structured action (`chat_json` + `LLM_GUIDED`), as this plan already says.
+- Pending (Task 0.1): `/query` before-number on the first turn of each case in `llm/evals_conversations.json` (`python scripts/spike_tools.py --baseline`). Same credentials as the spike.
 
 ## Open questions
 1. Should Galton say when it is unsure the engine supports a question, or always try a scenario first?

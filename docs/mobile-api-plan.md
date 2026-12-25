@@ -1,6 +1,6 @@
 # Mobile app API plan
 
-Next: see `docs/conversation-plan.md` (Galton as a conversation that calls the engine).
+Next: see `docs/conversation-plan.md` (Galton as a conversation that calls the engine). The Ask screen moves to C1–C3: `POST /tenants/{id}/conversations`, `POST /tenants/{id}/conversations/{cid}/turns`, and `GET /tenants/{id}/conversations/{cid}/turns/{turnId}`. `/questions` stays for older app builds.
 
 Status: Task 0.1 done 2026-12-22 (stubs marked with an `X-Stub: true` header); Task 1.1 done 2026-12-22; Task 1.2 done 2026-12-24; Task 1.3 done 2026-12-24; Task 1.4 done 2026-12-24; Task 1.5 done 2026-12-24; Task 2.1 done 2026-12-24. The backend work the GaltonKS mobile app (`GaltonKS/mobileApp`) needs from this engine.
 
@@ -42,6 +42,9 @@ The app's contract is `src/types/index.ts` in `GaltonKS/mobileApp`. It already r
 | 6 | `GET /tenants/{id}/cash-forecast?horizon=3m` | `Forecast` | user, service, admin | Partly (`/forecasts`, different shape) |
 | 7 | `POST /tenants/{id}/questions` | `QueryJob` | user, service, admin | Partly (`/query`, different shape) |
 | 8 | `GET /tenants/{id}/questions/{job_id}` | `QueryJob` | user, service, admin | Partly (`/jobs/{id}`) |
+| C1 | `POST /tenants/{id}/conversations` | `Conversation` | user, service, admin | Yes |
+| C2 | `POST /tenants/{id}/conversations/{cid}/turns` | `Turn`, 202 | user, service, admin | Yes |
+| C3 | `GET /tenants/{id}/conversations/{cid}/turns/{turnId}` | `Turn` | user, service, admin | Yes |
 | 9 | `GET /tenants/{id}/saved-ideas` | `SavedIdea[]`, newest first | user, service, admin | No |
 | 10 | `GET /tenants/{id}/saved-ideas/{idea_id}` | `SavedIdea` | user, service, admin | No |
 | 11 | `POST /tenants/{id}/saved-ideas` | `SavedIdea`, 201 | user | No |

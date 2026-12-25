@@ -1,8 +1,8 @@
 """One conversation turn: model ↔ tools until a reply, inside the limits.
 
 Default action mode is the structured JSON action (`chat_action`), as Task 0.1
-left it until the live spike. Number checking and cards are Task 1.3; this
-module returns the model's reply text plus the tool results from the turn.
+left it until the live spike. Before a reply is sent, every number is checked
+against this turn's tool results, and cards are built from those results.
 """
 from __future__ import annotations
 
@@ -15,9 +15,11 @@ from dataclasses import dataclass, field
 
 from sqlalchemy.orm import Session
 
+from .answer import cards_from_results
 from .client import LLMBadOutput, LLMConfig, LLMError, LLMUnavailable, chat_action, strip_fences
 from .prompt import Context, loop_messages
 from .tools import ToolState, call_tool, tool_schemas
+from .verify import check_reply, clean_suggestions
 
 log = logging.getLogger("forecast_agent")
 
@@ -47,9 +49,10 @@ class TurnResult:
     scenario: dict | None = None
     results: dict = field(default_factory=dict)
     suggestions: list[str] = field(default_factory=list)
+    cards: list[dict] = field(default_factory=list)
 
     def reply_json(self) -> dict:
-        return {"text": self.text, "cards": [], "suggestions": self.suggestions[:3]}
+        return {"text": self.text, "cards": self.cards, "suggestions": self.suggestions[:3]}
 
 
 def restore_state(tenant_id: uuid.UUID, scenario: dict | None, results: dict | None) -> ToolState:
@@ -97,11 +100,43 @@ def _finish(result: TurnResult, text: str, state: ToolState) -> TurnResult:
     result.text = text
     result.scenario = state.scenario
     result.results = state.results
+    result.cards = cards_from_results(result.tool_results)
+    result.suggestions = clean_suggestions(result.suggestions)
     log.info(
         "turn finished tools=%s prompt_tokens=%s completion_tokens=%s",
         result.tool_calls, result.prompt_tokens, result.completion_tokens,
     )
     return result
+
+
+def _checked_reply(
+    result: TurnResult,
+    text: str,
+    message: str,
+    cfg: LLMConfig,
+    messages: list[dict],
+) -> str:
+    def regenerate(bad: list[str]) -> str:
+        named = ", ".join(bad)
+        retry_messages = messages + [{
+            "role": "user",
+            "content": (
+                f"That reply used numbers that no tool returned: {named}. "
+                "Reply again with the corrected JSON object only. "
+                "Use only numbers from the tool results or the owner's message."
+            ),
+        }]
+        try:
+            chat = chat_action(cfg, retry_messages)
+        except LLMBadOutput:
+            return ""
+        _add_usage(result, chat.prompt_tokens, chat.completion_tokens)
+        parsed = parse_action(chat.content)
+        if parsed.get("kind") == "reply":
+            return parsed["text"]
+        return ""
+
+    return check_reply(text, result.tool_results, message, regenerate=regenerate)
 
 
 def run_turn(
@@ -161,7 +196,8 @@ def run_turn(
             return _finish(result, CLARIFY, state)
 
         if parsed["kind"] == "reply":
-            return _finish(result, parsed["text"], state)
+            text = _checked_reply(result, parsed["text"], message, cfg, messages)
+            return _finish(result, text, state)
 
         if len(result.tool_calls) >= limit:
             return _finish(result, LIMIT_REPLY, state)

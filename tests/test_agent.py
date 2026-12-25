@@ -122,7 +122,39 @@ def test_one_tool_call_then_reply(env, monkeypatch):
     assert job.result["tool_calls"] == ["get_numbers"]
     assert job.result["results"]["r1"]["cash_today_money"] == "$721K"
     assert "$721K" in job.result["reply"]["text"]
+    assert job.result["reply"]["cards"]
+    assert any(card["kind"] == "range" for card in job.result["reply"]["cards"])
     assert job.result["prompt_tokens"] == 22
+
+
+def test_mismatched_number_regenerates_once(env, monkeypatch):
+    _, acme, url = env
+    use_model(monkeypatch, [
+        action_call("get_numbers", {}),
+        action_reply("Cash today is $999K."),
+        action_reply("Cash today is $721K."),
+    ])
+    job = queue_turn(url, acme, CASH_TODAY)
+    assert job.status == "done", job.error
+    assert job.result["reply"]["text"] == "Cash today is $721K."
+    assert job.result["prompt_tokens"] == 33
+
+
+def test_mismatched_number_falls_back_to_cards(env, monkeypatch):
+    from llm.verify import FALLBACK
+
+    _, acme, url = env
+    use_model(monkeypatch, [
+        action_call("get_numbers", {}),
+        action_reply("Cash today is $999K."),
+        action_reply("Cash today is $888K."),
+    ])
+    job = queue_turn(url, acme, CASH_TODAY)
+    assert job.status == "done", job.error
+    assert job.result["reply"]["text"] == FALLBACK
+    assert job.result["reply"]["cards"]
+    assert "$999K" not in str(job.result["reply"]["cards"])
+    assert "$888K" not in str(job.result["reply"]["cards"])
 
 
 def test_follow_up_uses_modify_scenario(env, monkeypatch):

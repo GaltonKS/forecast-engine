@@ -9,7 +9,7 @@ from datetime import date, datetime
 
 from engine.schema import Band, ForecastResponse, ScenarioComparison
 
-from app.mobile_schema import QueryResult, Range
+from app.mobile_schema import ComparisonCard, ComparisonRow, Metric, MetricsCard, QueryResult, Range, RangeCard
 
 FAILED = "Something went wrong answering that question. Try again."
 UNAVAILABLE = "The assistant is temporarily unavailable. Try again shortly."
@@ -114,6 +114,101 @@ def unsupported_error(reason: str | None) -> str:
     if text[-1] not in ".!?":
         text += "."
     return text[0].upper() + text[1:]
+
+
+def _range_card(result_id: str, band: dict | None, label: str | None) -> dict | None:
+    if not band or band.get("p50") is None or band.get("p10") is None or band.get("p90") is None:
+        return None
+    card = RangeCard(
+        kind="range",
+        result_id=result_id,
+        range=Range(p10=band["p10"], p50=band["p50"], p90=band["p90"], unit=band.get("unit") or "usd"),
+        range_label=label or band.get("label") or "Cash",
+    )
+    return card.model_dump(mode="json", by_alias=True)
+
+
+def _metrics_from_numbers(result: dict) -> dict | None:
+    metrics = []
+    for item in result.get("metrics") or []:
+        try:
+            metrics.append(Metric(
+                id=item["id"], label=item["label"], value=item["value"], unit=item["unit"],
+            ))
+        except (KeyError, ValueError):
+            continue
+    if not metrics:
+        return None
+    return MetricsCard(kind="metrics", metrics=metrics).model_dump(mode="json", by_alias=True)
+
+
+def _metrics_from_books(result: dict) -> dict | None:
+    metrics = []
+    for i, line in enumerate(result.get("lines") or []):
+        label = line.get("account") or line.get("category") or f"Line {i + 1}"
+        metrics.append(Metric(
+            id=str(label).replace(" ", "_")[:40] or f"line{i}",
+            label=str(label),
+            value=float(line.get("value") or 0),
+            unit="usd",
+        ))
+    if not metrics:
+        return None
+    return MetricsCard(kind="metrics", metrics=metrics).model_dump(mode="json", by_alias=True)
+
+
+def cards_from_results(tool_results: list[dict]) -> list[dict]:
+    """Build reply cards from this turn's tool results only."""
+    cards: list[dict] = []
+    for result in tool_results:
+        if not isinstance(result, dict) or result.get("error") or not result.get("id"):
+            continue
+        kind = result.get("kind")
+        rid = result["id"]
+        if kind == "numbers":
+            metrics = _metrics_from_numbers(result)
+            if metrics:
+                cards.append(metrics)
+            cash = result.get("cash") or {}
+            card = _range_card(rid, cash, cash.get("label"))
+            if card:
+                cards.append(card)
+        elif kind == "books":
+            metrics = _metrics_from_books(result)
+            if metrics:
+                cards.append(metrics)
+        elif kind == "scenario":
+            scenarios = result.get("scenarios") or []
+            target = scenarios[0] if scenarios else {}
+            ending = target.get("ending_cash") or result.get("baseline_ending_cash")
+            label = (ending or {}).get("label")
+            card = _range_card(rid, ending, label)
+            if card:
+                cards.append(card)
+        elif kind == "comparison":
+            rows = []
+            for row in result.get("rows") or []:
+                value = row.get("value")
+                if value is None and isinstance(row.get("ending_cash"), dict):
+                    value = row["ending_cash"].get("p50_money")
+                if row.get("label") and value:
+                    rows.append(ComparisonRow(label=row["label"], value=str(value)))
+            if rows:
+                cards.append(ComparisonCard(
+                    kind="comparison",
+                    result_ids=list(result.get("result_ids") or [rid]),
+                    rows=rows,
+                ).model_dump(mode="json", by_alias=True))
+        elif kind == "assumptions":
+            ending = (
+                result.get("ending_cash")
+                or result.get("ending_cash_12m")
+                or result.get("baseline_ending_cash")
+            )
+            card = _range_card(result.get("result_id") or rid, ending, (ending or {}).get("label"))
+            if card:
+                cards.append(card)
+    return cards
 
 
 def plain_error(internal: str | None) -> str:

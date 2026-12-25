@@ -273,6 +273,17 @@ class UsageEventIn(CamelModel):
     props: dict[str, str | int | float | bool] | None = Field(default=None, max_length=10)
 
 
+# ---- Push ----
+
+class DeviceTokenIn(CamelModel):
+    token: str = Field(min_length=20, max_length=200)
+    platform: Literal["ios", "android"]
+
+
+class DeviceTokenForget(CamelModel):
+    token: str = Field(min_length=20, max_length=200)
+
+
 # ---- Metric catalog (Overview; headlineMetrics must name these) ----
 # id -> (default label, unit). See docs/mobile-api-plan.md, endpoint 5.
 METRICS: dict[str, tuple[str, Unit]] = {

@@ -18,6 +18,7 @@ from llm.schema import QueryRequest, QueryResult
 from llm.summary import summarize
 
 from .models import Account, Actual, Forecast, Job, utcnow
+from .push import notify_finished_jobs, notify_job_with_factory
 
 log = logging.getLogger("forecast_jobs")
 
@@ -125,15 +126,18 @@ def execute_job(session_factory: sessionmaker, job_id: uuid.UUID) -> None:
         except LLMError as e:  # endpoint down, or the model's reply unusable
             db.rollback()
             _finish(db, job_id, status="failed", error=str(e))
+            notify_job_with_factory(session_factory, job_id)
             return
         except ValueError as e:  # bad input or not enough data: the caller's to fix
             db.rollback()
             _finish(db, job_id, status="failed", error=str(e))
+            notify_job_with_factory(session_factory, job_id)
             return
         except Exception as e:
             log.exception("job %s failed", job_id)
             db.rollback()
             _finish(db, job_id, status="failed", error=f"Internal error ({e.__class__.__name__})")
+            notify_job_with_factory(session_factory, job_id)
             return
         # The saved forecast row and the job outcome commit together, so a
         # timed-out job leaves no orphan forecast behind.
@@ -147,6 +151,7 @@ def execute_job(session_factory: sessionmaker, job_id: uuid.UUID) -> None:
             log.warning("job %s was marked failed (timed out) before it finished; result dropped", job_id)
             return
         db.commit()
+        notify_job_with_factory(session_factory, job_id)
 
 
 def run_query(db: Session, tenant_id: uuid.UUID, monthly, balances, req: QueryRequest) -> dict:
@@ -210,4 +215,5 @@ def expire_stale_jobs(db: Session, tenant_id: uuid.UUID, timeout: timedelta) -> 
         )
     )
     db.commit()
+    notify_finished_jobs(db, tenant_id)
     return queued.rowcount + running.rowcount

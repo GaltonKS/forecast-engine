@@ -22,6 +22,7 @@ from app.main import create_app  # noqa: E402
 from app.models import (  # noqa: E402
     Actual,
     BaselineForecast,
+    DeviceToken,
     Forecast,
     Job,
     SavedIdea,
@@ -37,6 +38,7 @@ SAMPLE = ROOT / "sample_data" / "sample_financials.csv"
 BALANCES = ROOT / "sample_data" / "sample_balances.csv"
 FIGURE = "79154.4"  # first amount in the sample income statement
 HIRE = "What if we hire two engineers in March at $120k a year each?"
+PUSH = "ExponentPushToken[bravo-device-token]"
 
 
 def h(token=ADMIN):
@@ -98,6 +100,8 @@ def seed_bravo(c, bravo, fake_llm):
     assert saved.status_code == 201, saved.text
     event = {"name": "app_opened", "at": "2026-12-04T17:00:00Z", "props": {"screen": "overview"}}
     assert c.post(f"/tenants/{bravo}/usage-events", json=event, headers=h(token)).status_code == 204
+    assert c.post(f"/tenants/{bravo}/device-tokens",
+                  json={"token": PUSH, "platform": "ios"}, headers=h(token)).status_code == 204
     cfg = {"accentColor": "#1A6B5C", "headlineMetrics": ["revenue"], "panels": ["cash"],
            "starterQuestions": ["Can we hire?"], "cashSafetyLine": 40000}
     assert c.put(f"/tenants/{bravo}/config", json=cfg, headers=h()).status_code == 200
@@ -124,6 +128,7 @@ def snapshot(url, tenant_id):
             "jobs": s.scalar(select(func.count()).select_from(Job).where(Job.tenant_id == tid)),
             "ideas": s.scalar(select(func.count()).select_from(SavedIdea).where(SavedIdea.tenant_id == tid)),
             "events": s.scalar(select(func.count()).select_from(UsageEvent).where(UsageEvent.tenant_id == tid)),
+            "devices": s.scalar(select(func.count()).select_from(DeviceToken).where(DeviceToken.tenant_id == tid)),
             "profile": None if profile is None else (profile.config, str(profile.cash_safety_line)),
             "baseline": None if baseline is None else str(baseline.forecast_id),
         }
@@ -149,6 +154,9 @@ def tenant_calls(bravo, ids):
         ("get", f"/tenants/{bravo}/connections", None, None),
         ("post", f"/tenants/{bravo}/usage-events",
          {"name": "app_opened", "at": "2026-12-04T17:00:00Z"}, None),
+        ("post", f"/tenants/{bravo}/device-tokens",
+         {"token": PUSH, "platform": "ios"}, None),
+        ("post", f"/tenants/{bravo}/device-tokens/forget", {"token": PUSH}, None),
         ("get", f"/tenants/{bravo}/actuals/monthly", None, None),
         ("get", f"/tenants/{bravo}/actuals/balances", None, None),
         ("post", f"/tenants/{bravo}/actuals/upload", None,
@@ -208,6 +216,8 @@ def test_every_route_is_covered(env):
         ("post", "/tenants/{tenant_id}/saved-ideas"),
         ("get", "/tenants/{tenant_id}/connections"),
         ("post", "/tenants/{tenant_id}/usage-events"),
+        ("post", "/tenants/{tenant_id}/device-tokens"),
+        ("post", "/tenants/{tenant_id}/device-tokens/forget"),
         ("get", "/tenants/{tenant_id}/actuals/monthly"),
         ("get", "/tenants/{tenant_id}/actuals/balances"),
         ("post", "/tenants/{tenant_id}/actuals/upload"),
@@ -305,8 +315,15 @@ def test_routes_do_not_log_secrets_or_figures(env, fake_llm, caplog):
         assert c.post(f"/tenants/{acme}/usage-events", json=event, headers=h(fresh)).status_code == 204
         assert c.get(f"/tenants/{bravo}/overview", headers=h(fresh)).status_code == 404
         assert c.post("/auth/sign-out", headers=h(fresh)).status_code == 204
+        again = c.post("/auth/sign-in", json={"email": "sam@acme.test", "password": PW}).json()["token"]
+        acme_push = "ExponentPushToken[acme-device-token]"
+        assert c.post(f"/tenants/{acme}/device-tokens",
+                      json={"token": acme_push, "platform": "ios"}, headers=h(again)).status_code == 204
+        assert c.post(f"/tenants/{acme}/device-tokens/forget",
+                      json={"token": acme_push}, headers=h(again)).status_code == 204
 
     logged = caplog.text
-    secrets = [PW, "wrong-password-xyz", ADMIN, token, fresh, ids["token"], FIGURE, HIRE, "40000"]
+    secrets = [PW, "wrong-password-xyz", ADMIN, token, fresh, ids["token"], FIGURE, HIRE, "40000",
+               PUSH, "ExponentPushToken[acme-device-token]"]
     for secret in secrets:
         assert secret not in logged, secret

@@ -176,8 +176,8 @@ Done when:
 ## Decisions
 - 2026-12-25: conversation-first, engine and books as tools. Model API (not self-hosted GPU) for cost and speed.
 - 2026-12-25: retention **Option A**. The app keeps the transcript and sends the last 12 messages with each turn. The server stores conversation id, tenant, user, the current scenario (overrides and adjustments, no free text) and result ids, for 30 days. Nothing the owner typed is stored server-side. `ARCHITECTURE.md` keeps "prompts and figures sent to the model: not retained".
-- Pending (Task 0.1): action mode. `scripts/spike_tools.py --fake` matches 10/10 turns in both native `tools` and structured action. The live run against `Qwen/Qwen4-35B-A3B` still needs `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY`. Until that run, Task 1.2 should default to the structured action (`chat_json` + `LLM_GUIDED`), as this plan already says.
-- Pending (Task 0.1): `/query` before-number on the first turn of each case in `llm/evals_conversations.json` (`python scripts/spike_tools.py --baseline`). Same credentials as the spike.
+- Pending (Task 0.1): action mode. `scripts/spike_tools.py --fake` matches 10/10 turns in both native `tools` and structured action. Native calls now use the same argument schemas as `llm/tools.py`, and a step with several tool calls is sent back as one assistant message. The live run against `Qwen/Qwen4-35B-A3B` still needs `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY`. Until that run, Task 1.2 should default to the structured action (`chat_json` + `LLM_GUIDED`), as this plan already says.
+- Pending (Task 0.1): `/query` before-number on the first turn of each case in `llm/evals_conversations.json` (`python scripts/spike_tools.py --baseline`). `python scripts/spike_tools.py --fake --baseline` checks the scorer with a stand-in `/query` model; that stand-in score is not the before-number. The live before-number needs the same credentials as the spike.
 
 ## Open questions
 1. Should Galton say when it is unsure the engine supports a question, or always try a scenario first?

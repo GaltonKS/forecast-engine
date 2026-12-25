@@ -3,6 +3,7 @@
 Sign-in, sign-out and users are real now: see test_auth_users.py.
 Company config is real now: see test_config.py.
 Overview and the cash forecast are real now: see test_overview.py.
+Questions are real now: see test_questions.py.
 
 The expected keys below are copied from src/types/index.ts in
 GaltonKS/mobileApp. (required keys, optional keys) per type. If the app's
@@ -128,18 +129,11 @@ def test_null_safety_line_is_sent_as_null():
     assert "detail" not in out["stats"][1]  # optional and unset: left out
 
 
-def test_questions(env):
+def test_questions_need_a_model_and_data(env):
     c, t, _ = env
     r = c.post(f"/tenants/{t}/questions", json={"question": "Can we hire two people?"}, headers=h())
-    assert r.status_code == 202
-    job = r.json()
-    shape(job, "QueryJob")
-    assert job["status"] == "queued" and "result" not in job and "error" not in job
-
-    done = c.get(f"/tenants/{t}/questions/{job['id']}", headers=h()).json()
-    shape(done, "QueryJob")
-    shape(done["result"], "QueryResult")
-    shape(done["result"]["range"], "Range")
+    assert r.status_code in (422, 503)
+    assert c.get(f"/tenants/{t}/questions/{uuid.uuid4()}", headers=h()).status_code == 404
 
 
 def test_saved_ideas(env):
@@ -202,7 +196,8 @@ def test_stubs_keep_tenant_isolation(env, method, path, body):
     assert getattr(c, method)(f"/tenants/{bravo}{path}", headers=h(acme_key), **kw).status_code == 404
     assert getattr(c, method)(f"/tenants/{uuid.uuid4()}{path}", headers=h(), **kw).status_code == 404
     assert getattr(c, method)(f"/tenants/{acme}{path}", **kw).status_code == 401
-    assert getattr(c, method)(f"/tenants/{acme}{path}", headers=h(acme_key), **kw).status_code in (200, 201, 202, 204, 409)
+    allowed = (200, 201, 202, 204, 404, 409, 422, 503)  # 404: a missing question or idea id
+    assert getattr(c, method)(f"/tenants/{acme}{path}", headers=h(acme_key), **kw).status_code in allowed
 
 
 def test_iso_is_utc_with_z():

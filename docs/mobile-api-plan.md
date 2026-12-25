@@ -1,6 +1,6 @@
 # Mobile app API plan
 
-Status: Task 0.1 done 2026-12-22 (stubs marked with an `X-Stub: true` header); Task 1.1 done 2026-12-22; Task 1.2 done 2026-12-24; Task 1.3 done 2026-12-24. The backend work the GaltonKS mobile app (`GaltonKS/mobileApp`) needs from this engine.
+Status: Task 0.1 done 2026-12-22 (stubs marked with an `X-Stub: true` header); Task 1.1 done 2026-12-22; Task 1.2 done 2026-12-24; Task 1.3 done 2026-12-24; Task 1.4 done 2026-12-24. The backend work the GaltonKS mobile app (`GaltonKS/mobileApp`) needs from this engine.
 
 ## Decision
 
@@ -209,8 +209,8 @@ Done when:
 Owns: app/routes/questions.py, llm/answer.py, tests/test_questions.py
 Goal: Endpoints 7 and 8, with a code-written `answer`, range, label and assumptions, and the per-tenant daily cap.
 Done when:
-- [ ] Every number in `answer` comes from engine output (tested against the fake LLM server)
-- [ ] Unsupported and failed jobs return plain-language `error` text
+- [x] Every number in `answer` comes from engine output (tested against the fake LLM server)
+- [x] Unsupported and failed jobs return plain-language `error` text
 
 ### Task 1.5 — Saved ideas, connections and usage log
 Owns: app/routes/saved_ideas.py, app/routes/connections.py, app/routes/usage.py, tests/test_saved_usage.py

@@ -172,5 +172,24 @@ def chat_json(cfg: LLMConfig, messages: list[dict], schema: dict, schema_name: s
     )
 
 
+# Structured action for the conversation loop (Task 0.1 default until the live spike).
+ACTION_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["action", "text", "tool", "args"],
+    "properties": {
+        "action": {"type": "string", "enum": ["reply", "call"]},
+        "text": {"type": ["string", "null"]},
+        "tool": {"type": ["string", "null"]},
+        "args": {"type": ["object", "null"]},
+    },
+}
+
+
+def chat_action(cfg: LLMConfig, messages: list[dict]) -> ChatResult:
+    """Ask the model for the next conversation action as guided JSON."""
+    return chat_json(cfg, messages, ACTION_SCHEMA, "conversation_action")
+
+
 def dumps(obj) -> str:
     return json.dumps(obj, separators=(",", ":"))

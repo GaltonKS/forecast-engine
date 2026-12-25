@@ -25,6 +25,7 @@ from .routes import (
     actuals,
     auth,
     connections,
+    devices,
     forecasts,
     jobs,
     keys,
@@ -42,7 +43,7 @@ ROUTERS = [
     # existing API (snake_case)
     keys, tenants, actuals, forecasts, jobs,
     # mobile app API (camelCase; see docs/mobile-api-plan.md)
-    auth, tenant_config, overview, questions, saved_ideas, connections, usage,
+    auth, tenant_config, overview, questions, saved_ideas, connections, usage, devices,
 ]
 
 

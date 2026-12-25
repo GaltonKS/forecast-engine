@@ -15,11 +15,13 @@ from llm.answer import app_result, plain_error, unsupported_error
 from llm.schema import QueryRequest
 
 from .. import jobs as jobs_mod
+from ..auth import Principal
 from ..config import Settings
-from ..deps import enqueue, get_db, get_settings, get_tenant
+from ..deps import enqueue, get_db, get_settings, get_tenant, require_api_key
 from ..jobs import expire_stale_jobs
 from ..mobile_schema import QueryJob, QuestionIn
-from ..models import Job, Tenant
+from ..models import Job, JobNotify, Tenant
+from ..push import notify_job
 
 router = APIRouter()
 
@@ -60,6 +62,7 @@ def ask(
     tenant: Tenant = Depends(get_tenant),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
+    who: Principal = Depends(require_api_key),
 ):
     if not jobs_mod.llm_config().configured:
         raise HTTPException(status_code=503, detail=NOT_CONFIGURED)
@@ -69,6 +72,12 @@ def ask(
         raise HTTPException(status_code=429, detail=LIMIT_REACHED)
     query = QueryRequest(prompt=body.question)
     job = enqueue(request, db, tenant, "query", query.model_dump(mode="json"), background)
+    if who.kind == "user" and who.user_id is not None:
+        db.add(JobNotify(job_id=job.id, tenant_id=tenant.id, user_id=who.user_id))
+        db.commit()
+        db.refresh(job)
+        if job.status in ("done", "failed"):
+            notify_job(db, job.id)
     counter.hit(key, DAY)
     return _job_out(job)
 

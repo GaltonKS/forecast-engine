@@ -235,6 +235,13 @@ Goal:
 
 Then mobileApp Task 2.2 restarts against the real API.
 
+### Task 3.1 — Push notifications
+Owns: app/push.py, app/routes/devices.py, tests/test_push.py
+Goal: Phase 2 alerts from the product plan: a question finished, and cash projected below the safety line. Connection-broken waits on QuickBooks.
+- The app registers an Expo push token after sign-in (`POST /tenants/{id}/device-tokens`) and forgets it on sign-out.
+- Notification text never includes the question, the answer, or any figure.
+- Cash alerts fire once when 3-month likely cash falls below the safety line, and stay quiet until cash recovers.
+
 ## Open questions
 
 1. **Email sender** for invites and password reset. Until one is chosen, accounts are created by admin and passwords shared by hand.

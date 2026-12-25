@@ -36,6 +36,7 @@ from .mobile_schema import (
     StatTile,
 )
 from .models import Actual, BaselineForecast, Forecast as ForecastRow, SavedIdea, Tenant, TenantProfile, utcnow
+from .push import alert_cash_if_tight
 from .routes.tenant_config import DEFAULT_CONFIG
 
 log = logging.getLogger("forecast_baseline")
@@ -101,6 +102,7 @@ def refresh_baseline(db: Session, tenant_id: uuid.UUID) -> ForecastRow | None:
         row.refreshed_at = utcnow()
         row.data_loaded_at = loaded
     db.commit()
+    alert_cash_if_tight(db, tenant_id, resp)
     return record
 
 

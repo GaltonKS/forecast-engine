@@ -43,6 +43,7 @@ def turn_timeout_seconds() -> float:
 class TurnResult:
     text: str
     tool_calls: list[str] = field(default_factory=list)
+    tool_trace: list[dict] = field(default_factory=list)
     prompt_tokens: int = 0
     completion_tokens: int = 0
     tool_results: list[dict] = field(default_factory=list)
@@ -204,6 +205,7 @@ def run_turn(
 
         tool_out = call_tool(db, tenant_id, state, parsed["tool"], parsed["args"])
         result.tool_calls.append(parsed["tool"])
+        result.tool_trace.append({"name": parsed["tool"], "args": parsed["args"]})
         result.tool_results.append(tool_out)
         messages.append({
             "role": "user",

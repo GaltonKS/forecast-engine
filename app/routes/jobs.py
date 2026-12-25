@@ -28,7 +28,7 @@ router = APIRouter()
 
 class JobSummary(BaseModel):
     id: uuid.UUID
-    kind: Literal["forecast", "scenarios", "query"]
+    kind: Literal["forecast", "scenarios", "query", "turn"]
     status: Literal["queued", "running", "done", "failed"]
     error: str | None = None
     forecast_id: uuid.UUID | None = None  # forecast jobs: the saved forecast
@@ -124,7 +124,7 @@ def read_job(
 
 @router.get("/tenants/{tenant_id}/jobs", response_model=list[JobSummary])
 def list_jobs(
-    kind: Literal["forecast", "scenarios", "query"] | None = None,
+    kind: Literal["forecast", "scenarios", "query", "turn"] | None = None,
     status: Literal["queued", "running", "done", "failed"] | None = None,
     limit: int = 50,
     tenant: Tenant = Depends(get_tenant),

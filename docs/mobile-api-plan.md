@@ -1,6 +1,6 @@
 # Mobile app API plan
 
-Next: see `docs/conversation-plan.md` (Galton as a conversation that calls the engine). The Ask screen moves to C1–C3: `POST /tenants/{id}/conversations`, `POST /tenants/{id}/conversations/{cid}/turns`, and `GET /tenants/{id}/conversations/{cid}/turns/{turnId}`. `/questions` stays for older app builds.
+Next: see `docs/conversation-plan.md` (Galton as a conversation that calls the engine) and `docs/quickbooks-plan.md` (QuickBooks Online integration). The Ask screen moves to C1–C3: `POST /tenants/{id}/conversations`, `POST /tenants/{id}/conversations/{cid}/turns`, and `GET /tenants/{id}/conversations/{cid}/turns/{turnId}`. `/questions` stays for older app builds.
 
 Status: Task 0.1 done 2026-12-22 (stubs marked with an `X-Stub: true` header); Task 1.1 done 2026-12-22; Task 1.2 done 2026-12-24; Task 1.3 done 2026-12-24; Task 1.4 done 2026-12-24; Task 1.5 done 2026-12-24; Task 2.1 done 2026-12-24. The backend work the GaltonKS mobile app (`GaltonKS/mobileApp`) needs from this engine.
 
